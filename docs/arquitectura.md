@@ -1,0 +1,67 @@
+# Cómo funciona Pliego
+
+[← Volver al README](../README.md) · [Guía de uso](uso.md) · [Instalación](instalacion.md)
+
+Pliego es una aplicación de escritorio en Rust, con una interfaz `egui/eframe`. No hay servidor, base de datos ni cola remota. La app mantiene en memoria las listas de archivos, la selección y el orden de páginas; solo escribe un resultado cuando alguien elige guardarlo.
+
+```mermaid
+flowchart LR
+    User["Acción en la interfaz"] --> Plan["Archivos, páginas y orden"]
+    Plan --> Worker["Trabajo en segundo plano"]
+    Worker --> Engine["PDFium · lopdf · Tesseract"]
+    Engine --> Stage["Archivo o carpeta temporal"]
+    Stage --> Publish["Publicar sin reemplazar"]
+    Publish --> Done["Confirmación y acceso a la copia"]
+```
+
+## Cómo se guarda una copia
+
+Hay dos rutas, según si el resultado es un solo archivo o varias imágenes. Las dos mantienen al motor lejos del archivo de origen como destino.
+
+1. **Plan.** La interfaz toma el orden y las páginas de su estado actual. Cuando cambias una posición, el modelo se actualiza una vez; la animación dibuja el trayecto hasta ese orden. No calcula un orden distinto para la exportación.
+2. **Temporal.** Para un PDF, `save::pdf_copy` dirige el motor a un temporal en el directorio de destino. Para imágenes, `save::folder` reúne las salidas en un directorio temporal.
+3. **Comprobación.** La ruta PDF verifica que la copia no esté vacía y que contenga una cabecera PDF. Es un filtro básico, no una validación completa de fidelidad. Las pruebas vuelven a leer las salidas para comprobar páginas, orientación y texto.
+4. **Publicación.** El archivo se publica con una operación que no sustituye un nombre existente, aun si otro proceso lo crea mientras Pliego trabaja. La exportación de imágenes reserva exclusivamente una carpeta nueva. Si falla una operación antes de publicar, no se anuncia una copia exitosa.
+
+```mermaid
+sequenceDiagram
+    actor P as Persona
+    participant U as Interfaz
+    participant S as Guardado
+    participant E as Motor
+    P->>U: Elige Guardar una copia
+    U->>S: Plan y nombre de salida
+    S->>E: Procesar hacia el temporal
+    E-->>S: PDF nuevo
+    S->>S: Comprobar y publicar sin reemplazar
+    S-->>U: Resultado o error
+    U-->>P: Confirmar la copia si se publicó
+```
+
+## Mapa del código
+
+| Archivo | Dónde empezar a leer |
+| :--- | :--- |
+| [`src/main.rs`](../src/main.rs) | Punto de entrada; inicia la ventana o comprueba la versión y los motores. |
+| [`src/ui.rs`](../src/ui.rs) y [`src/workbench.rs`](../src/workbench.rs) | Portada, estado de los documentos, selección y diálogo de guardado. Una sola tarea PDF se ejecuta a la vez desde la interfaz. |
+| [`src/art.rs`](../src/art.rs) y [`src/motion.rs`](../src/motion.rs) | Primera luz: iconos vectoriales, animaciones de entrada y guardado, y desplazamiento entre posiciones. |
+| [`src/engine.rs`](../src/engine.rs) | Abre y renderiza PDF con PDFium; copia, reordena y gira páginas sin volverlas imágenes. Las fotos se componen mediante `image` y PDFium. Usa `lopdf` para inspección estructural y compresión sin pérdida. |
+| [`src/ocr.rs`](../src/ocr.rs) | Renderiza páginas sin texto para Tesseract y reintegra la capa invisible. Conserva la página original como contenido visual de la copia. |
+| [`src/save.rs`](../src/save.rs) | Separa temporales y rutas públicas; protege contra sobrescritura. |
+| [`src/tests.rs`](../src/tests.rs) | Pruebas de las operaciones con motores reales, conservación de originales y comparación de la capa OCR con la página visible. |
+
+## Qué se protege, y qué no se promete
+
+Copiar páginas no implica reconstruir todo el catálogo de un PDF. En operaciones estructurales, Pliego rechaza de forma conservadora documentos que contienen elementos como formularios, firmas, marcadores y otras estructuras que podría perder una copia parcial. No convierte las páginas en imágenes para ocultar esa pérdida.
+
+La compresión solo publica el PDF optimizado si pesa menos; si no, copia los bytes de la entrada. El OCR necesita distinguir una página que es imagen de una que ya tiene texto; por ahora omite esta última por completo. La exportación **PDF a imágenes** es, en cambio, la operación que sí rasteriza la página a propósito.
+
+## Cómo comprobar un cambio
+
+```bash
+cargo fmt --check
+cargo clippy --release --locked --all-targets --no-deps -- -D warnings
+cargo test --locked
+```
+
+Después, en Fedora x86_64, prepara los motores y ejecuta [`scripts/package-fedora.sh`](../scripts/package-fedora.sh), tal como explica [la guía de instalación](instalacion.md). Así se prueban también PDFium y Tesseract en la misma disposición de archivos del paquete. Usa documentos sintéticos: con el orden, las rotaciones, el texto y los bytes originales comprobados, una captura bonita por sí sola ya no es el único criterio de éxito.

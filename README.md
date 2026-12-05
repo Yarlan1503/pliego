@@ -1,0 +1,66 @@
+<p align="center">
+  <img src="assets/pliego.svg" width="88" height="88" alt="Pliegue de luz: una hoja plegada con un sol dorado sobre verde cenote">
+</p>
+
+<h1 align="center">Pliego</h1>
+
+<p align="center">
+  <strong>Ordena, convierte y guarda una copia.</strong><br>
+  Una mesa de trabajo para tus PDF, sin sacarlos de tu equipo.
+</p>
+
+<p align="center">
+  <a href="docs/instalacion.md">Instalación</a> ·
+  <a href="docs/uso.md">Guía de uso</a> ·
+  <a href="docs/arquitectura.md">Cómo funciona</a> ·
+  <a href="CHANGELOG.md">Cambios</a>
+</p>
+
+<p align="center">
+  <img src="docs/media/primera-luz.png" width="800" alt="Portada de Pliego. Un sol se refleja en un cenote y siete botones nombran las tareas disponibles.">
+</p>
+
+Un comprobante y su anexo tienen que viajar juntos. Un escaneo llegó de cabeza. De un PDF largo solo necesitas dos páginas. En Pliego eliges la tarea, preparas la salida y guardas una copia. **No necesitas una cuenta, no se suben documentos y el original queda intacto.**
+
+## Siete herramientas, una forma de trabajar
+
+| Necesitas… | Pliego hace… |
+| :--- | :--- |
+| **Unir PDFs** | Junta los archivos en el orden de la lista. Al subir o bajar uno, ves cómo cambia de sitio. |
+| **Comprimir PDF** | Busca reducir el peso sin degradar las imágenes. Si no hay ahorro, te lo dice. |
+| **Organizar páginas** | Mueve, gira o quita hojas en una vista de miniaturas. Puedes deshacer cambios antes de guardar. |
+| **Extraer páginas** | Guarda en otro PDF solo las páginas que marcaste, en el orden de origen. |
+| **Fotos a PDF** | Coloca una foto JPG o PNG por hoja Carta, sin recortarla. |
+| **PDF a imágenes** | Exporta las páginas elegidas como JPG o PNG en una carpeta nueva. |
+| **Reconocer texto** | Añade a un escaneo una capa de texto que puedes buscar y copiar, en español, inglés o ambos. |
+
+Si ya lo tienes abierto, prueba [juntar dos PDF](docs/uso.md#juntar-dos-pdf). La guía recorre la tarea desde **Añadir PDFs** hasta **Abrir resultado**.
+
+## Para empezar en Fedora
+
+**Pliego 0.1.3** está verificado en **Fedora 45, x86_64**. El repositorio contiene el código fuente en Rust y los pasos para generar un paquete. Windows no está validado.
+
+Con Rust estable, Git y las utilidades de [la guía de instalación](docs/instalacion.md) disponibles:
+
+```bash
+git clone https://github.com/Yarlan1503/pliego.git
+cd pliego
+bash scripts/prepare-fedora-runtime.sh
+bash scripts/package-fedora.sh
+```
+
+El paquete y su suma SHA-256 quedan en `dist/`. Tras extraerlo, abre **Pliego** y conserva `runtime/` a su lado. Ahí van PDFium y Tesseract: se preparan al construir el paquete, no cada vez que lo usas.
+
+## Antes de guardar
+
+- **La copia no reemplaza nada.** Si el nombre elegido ya existe —incluido el del original—, elige otro. Al exportar imágenes, Pliego crea una carpeta nueva.
+- **Si mover páginas puede romper el documento, Pliego se detiene.** Algunas operaciones no aceptan PDF con firmas, formularios, marcadores, enlaces u otras estructuras que no puedan conservarse con garantías.
+- **El OCR no sustituye una revisión.** Omite las páginas que ya contienen texto, aunque también tengan una imagen escaneada. Comprueba los nombres, fechas y números que importen.
+
+Si quieres entender cómo se protege el original, [el recorrido del guardado](docs/arquitectura.md#cómo-se-guarda-una-copia) lo muestra paso a paso.
+
+## Primera luz
+
+La identidad de Pliego se inspira en el equinoccio de primavera en la Riviera Maya. El sol y el cenote reciben a quien abre la aplicación; al elegir una tarea, el documento vuelve al centro. De [Tajo](https://github.com/Yarlan1503/tajo) toma esa idea: una herramienta pequeña puede tener carácter sin estorbar.
+
+El repositorio es público; el código de Pliego todavía no tiene una licencia de reutilización declarada.

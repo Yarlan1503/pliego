@@ -1,0 +1,211 @@
+use crate::{engine, ocr, save};
+use image::{Rgb, RgbImage};
+use lopdf::{Document, Object, Stream, dictionary};
+use std::{fs, path::Path, sync::Mutex};
+
+// PDFium uses a native runtime. The bundle check invokes all these tests explicitly.
+static ENGINE: Mutex<()> = Mutex::new(());
+fn native_ready() -> std::sync::MutexGuard<'static, ()> {
+    let lock = ENGINE.lock().unwrap_or_else(|e| e.into_inner());
+    assert!(
+        engine::pdfium().is_ok(),
+        "configure PLIEGO_PDFIUM or provide the packaged PDFium library"
+    );
+    lock
+}
+
+fn fixture(path: &Path, labels: &[&str], rotate_first: bool) {
+    let mut doc = Document::with_version("1.5");
+    let tree = doc.new_object_id();
+    let face =
+        doc.add_object(dictionary! {"Type"=>"Font", "Subtype"=>"Type1", "BaseFont"=>"Helvetica"});
+    let mut kids = Vec::new();
+    for (i, label) in labels.iter().enumerate() {
+        let stream = doc.add_object(Stream::new(
+            dictionary! {},
+            format!("BT /F1 30 Tf 25 65 Td ({label}) Tj ET").into_bytes(),
+        ));
+        let page = doc.add_object(dictionary! {
+            "Type"=>"Page", "Parent"=>tree, "MediaBox"=>vec![0.into(),0.into(),320.into(),160.into()],
+            "Resources"=>dictionary!{"Font"=>dictionary!{"F1"=>face}}, "Contents"=>stream,
+            "Rotate"=>if rotate_first && i==0 {90} else {0},
+        });
+        kids.push(Object::Reference(page));
+    }
+    doc.objects.insert(
+        tree,
+        Object::Dictionary(dictionary! {"Type"=>"Pages", "Count"=>kids.len() as i64, "Kids"=>kids}),
+    );
+    let cat = doc.add_object(dictionary! {"Type"=>"Catalog", "Pages"=>tree});
+    doc.trailer.set("Root", cat);
+    doc.save(path).unwrap();
+}
+
+fn contents(path: &Path) -> Vec<String> {
+    let pdfium = engine::pdfium().unwrap();
+    let doc = pdfium.load_pdf_from_file(path, None).unwrap();
+    doc.pages()
+        .iter()
+        .map(|p| p.text().unwrap().all().trim().into())
+        .collect()
+}
+
+#[test]
+#[ignore = "requires PDFium; run with the bundled runtime"]
+fn real_merge_reorder_rotate_and_extract_preserve_text() {
+    let _lock = native_ready();
+    let dir = tempfile::tempdir().unwrap();
+    let path = |name: &str| dir.path().join(name);
+    let a = path("trámite-a.pdf");
+    let b = path("anexo-b.pdf");
+    fixture(&a, &["A1", "A2"], true);
+    fixture(&b, &["B1"], false);
+    let originals = [fs::read(&a).unwrap(), fs::read(&b).unwrap()];
+    let union = path("unión.pdf");
+    let inputs = [a.clone(), b.clone()];
+    save::pdf_copy(&inputs, &union, |tmp| engine::merge(&inputs, tmp)).unwrap();
+    assert_eq!(contents(&union), ["A1", "A2", "B1"]);
+    let arrange = path("orden.pdf");
+    save::pdf_copy(std::slice::from_ref(&union), &arrange, |tmp| {
+        engine::arrange(
+            &union,
+            &[
+                engine::PageSpec { index: 2, turns: 0 },
+                engine::PageSpec { index: 0, turns: 1 },
+                engine::PageSpec { index: 1, turns: 0 },
+            ],
+            tmp,
+        )
+    })
+    .unwrap();
+    assert_eq!(contents(&arrange), ["B1", "A1", "A2"]);
+    let doc = Document::load(&arrange).unwrap();
+    let pages = doc.get_pages();
+    assert_eq!(
+        doc.get_dictionary(pages[&2])
+            .unwrap()
+            .get(b"Rotate")
+            .unwrap()
+            .as_i64()
+            .unwrap(),
+        180
+    );
+    let selected = path("sólo dos.pdf");
+    save::pdf_copy(std::slice::from_ref(&arrange), &selected, |tmp| {
+        engine::arrange(
+            &arrange,
+            &[
+                engine::PageSpec { index: 0, turns: 0 },
+                engine::PageSpec { index: 2, turns: 0 },
+            ],
+            tmp,
+        )
+    })
+    .unwrap();
+    assert_eq!(contents(&selected), ["B1", "A2"]);
+    assert_eq!([fs::read(a).unwrap(), fs::read(b).unwrap()], originals);
+}
+
+#[test]
+#[ignore = "requires PDFium; run with the bundled runtime"]
+fn real_compress_is_never_larger_and_keeps_text() {
+    let _lock = native_ready();
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("antes.pdf");
+    let output = dir.path().join("después.pdf");
+    fixture(&input, &["Conservar texto", "Pagina dos"], false);
+    let original = fs::read(&input).unwrap();
+    let (before, after) = save::pdf_copy(std::slice::from_ref(&input), &output, |tmp| {
+        engine::compress(&input, tmp)
+    })
+    .unwrap();
+    assert_eq!(before, original.len() as u64);
+    assert_eq!(after, fs::metadata(&output).unwrap().len());
+    assert!(after <= before);
+    assert_eq!(contents(&output), ["Conservar texto", "Pagina dos"]);
+    assert_eq!(fs::read(input).unwrap(), original);
+}
+
+#[test]
+#[ignore = "requires PDFium; run with the bundled runtime"]
+fn real_photo_pdf_roundtrip_png_and_jpeg() {
+    let _lock = native_ready();
+    let dir = tempfile::tempdir().unwrap();
+    let photo = dir.path().join("foto roja.png");
+    let second = dir.path().join("foto azul.jpg");
+    RgbImage::from_pixel(500, 250, Rgb([230, 20, 10]))
+        .save(&photo)
+        .unwrap();
+    RgbImage::from_pixel(250, 500, Rgb([15, 20, 210]))
+        .save(&second)
+        .unwrap();
+    let pdf = dir.path().join("fotos.pdf");
+    let inputs = [photo, second];
+    let originals = inputs.each_ref().map(|source| fs::read(source).unwrap());
+    save::pdf_copy(&inputs, &pdf, |tmp| engine::photos(&inputs, tmp)).unwrap();
+    let original_pdf = fs::read(&pdf).unwrap();
+    let (count, thumbs) = engine::inspect(&pdf).unwrap();
+    assert_eq!((count, thumbs.len()), (2, 2));
+    let out = dir.path().join("png");
+    save::folder(&out, |tmp| {
+        engine::export_images(&pdf, &[1], tmp, "png", 150)
+    })
+    .unwrap();
+    let files = fs::read_dir(out)
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert_eq!(files.len(), 1);
+    let raster = image::open(files[0].path()).unwrap().to_rgb8();
+    assert!(raster.width() >= 1200 && raster.height() >= 1600);
+    let pixel = raster.get_pixel(raster.width() / 2, raster.height() / 2).0;
+    assert!(
+        pixel[2] > 160 && pixel[0] < 80,
+        "unexpected center pixel: {pixel:?}"
+    );
+    let jpg = dir.path().join("jpg");
+    save::folder(&jpg, |tmp| {
+        engine::export_images(&pdf, &[0], tmp, "jpg", 150)
+    })
+    .unwrap();
+    let file = fs::read_dir(jpg).unwrap().next().unwrap().unwrap().path();
+    let raster = image::open(file).unwrap().to_rgb8();
+    let pixel = raster.get_pixel(raster.width() / 2, raster.height() / 2).0;
+    assert!(
+        pixel[0] > 160 && pixel[2] < 80,
+        "unexpected center pixel: {pixel:?}"
+    );
+    assert_eq!(fs::read(pdf).unwrap(), original_pdf);
+    assert_eq!(inputs.map(|source| fs::read(source).unwrap()), originals);
+}
+
+#[test]
+#[ignore = "requires PDFium and Tesseract; run with the bundled runtime"]
+fn real_ocr_retains_native_text_and_makes_scan_searchable() {
+    let _lock = native_ready();
+    let dir = tempfile::tempdir().unwrap();
+    let output = dir.path().join("buscar.pdf");
+    let given = dir.path().join("escaneo-mixto.pdf");
+    let original = include_bytes!("../tests/fixtures/ocr-mixto.pdf");
+    fs::write(&given, original).unwrap();
+    let n = save::pdf_copy(std::slice::from_ref(&given), &output, |tmp| {
+        ocr::run(&given, tmp, "spa")
+    })
+    .unwrap();
+    assert_eq!(n, 1);
+    let extracted = contents(&output);
+    assert!(extracted[0].contains("1936"));
+    assert!(extracted[1].contains("4729"), "{extracted:?}");
+    assert!(extracted[2].contains("8830"));
+    let (_, before) = engine::inspect(&given).unwrap();
+    let (_, after) = engine::inspect(&output).unwrap();
+    assert_eq!(before.len(), 3);
+    assert!(
+        before
+            .iter()
+            .zip(&after)
+            .all(|(a, b)| (a.width, a.height, &a.rgba) == (b.width, b.height, &b.rgba)),
+        "la capa OCR no debe cambiar los píxeles"
+    );
+    assert_eq!(fs::read(given).unwrap().as_slice(), original);
+}
