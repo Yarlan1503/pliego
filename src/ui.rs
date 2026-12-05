@@ -650,6 +650,10 @@ pub fn launch() -> eframe::Result {
             .with_icon(icon.clone())
             .with_inner_size([1000.0, 760.0])
             .with_min_inner_size([560.0, 480.0]),
+        #[cfg(windows)]
+        renderer: eframe::Renderer::Wgpu,
+        #[cfg(windows)]
+        wgpu_options: windows_graphics(),
         ..Default::default()
     };
     eframe::run_native(
@@ -676,6 +680,32 @@ pub fn launch() -> eframe::Result {
             }))
         }),
     )
+}
+
+#[cfg(windows)]
+fn windows_graphics() -> eframe::egui_wgpu::WgpuConfiguration {
+    // Use Windows' built-in Direct3D 12 (including WARP on machines without
+    // a compatible GPU) and the built-in shader compiler, with no extra DLLs.
+    use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetupCreateNew};
+    use wgpu::{BackendOptions, Backends, Dx12BackendOptions, Dx12Compiler, InstanceDescriptor};
+    let setup = WgpuSetupCreateNew {
+        instance_descriptor: InstanceDescriptor {
+            backends: Backends::DX12,
+            backend_options: BackendOptions {
+                dx12: Dx12BackendOptions {
+                    shader_compiler: Dx12Compiler::Fxc,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    WgpuConfiguration {
+        wgpu_setup: setup.into(),
+        ..Default::default()
+    }
 }
 
 #[cfg(test)]

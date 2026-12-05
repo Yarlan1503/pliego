@@ -30,7 +30,14 @@ jobs:
             Where-Object { $_.reason -eq 'compiler-artifact' -and $_.target.name -eq 'pliego' -and $_.profile.test -and $_.executable })
           if ($tests.Count -ne 1) { throw 'No se encontró el binario de pruebas' }
           "PLIEGO_WINDOWS_TEST=$($tests[0].executable)" >> $env:GITHUB_ENV
+      - name: Recuperar Tesseract compilado
+        id: ocr-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/pliego-ocr-static
+          key: windows-2022-x64-static-ocr-486a3d0c50d99d9a58d1bbe479a846f62d831c6f
       - name: Compilar Tesseract y Leptonica con enlace estático
+        if: steps.ocr-cache.outputs.cache-hit != 'true'
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'vcpkg-pliego'
           git init $root
@@ -44,9 +51,26 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Falló bootstrap-vcpkg' }
           & (Join-Path $root 'vcpkg.exe') install 'tesseract[core]:x64-windows-static' --classic
           if ($LASTEXITCODE -ne 0) { throw 'Falló vcpkg install' }
-          "PLIEGO_VCPKG_STATIC=$root\installed\x64-windows-static" >> $env:GITHUB_ENV
+          $built = Join-Path $root 'installed\x64-windows-static'
+          $cache = Join-Path $env:RUNNER_TEMP 'pliego-ocr-static'
+          New-Item -ItemType Directory -Force "$cache\tools\tesseract", "$cache\share" | Out-Null
+          Copy-Item "$built\tools\tesseract\tesseract.exe" "$cache\tools\tesseract"
+          foreach ($port in Get-ChildItem "$built\share" -Directory) {
+              if (Test-Path -LiteralPath "$($port.FullName)\copyright") {
+                  New-Item -ItemType Directory "$cache\share\$($port.Name)" | Out-Null
+                  Copy-Item "$($port.FullName)\copyright" "$cache\share\$($port.Name)"
+              }
+          }
+      - name: Guardar Tesseract compilado
+        if: steps.ocr-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/pliego-ocr-static
+          key: ${{ steps.ocr-cache.outputs.cache-primary-key }}
       - name: Empaquetar y probar el ejecutable de un solo archivo
-        run: ./scripts/package-windows.ps1
+        run: |
+          $env:PLIEGO_VCPKG_STATIC = Join-Path $env:RUNNER_TEMP 'pliego-ocr-static'
+          ./scripts/package-windows.ps1
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: pliego-windows-x64

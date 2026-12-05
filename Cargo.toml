@@ -5,12 +5,18 @@ edition = "2024"
 description = "Herramientas PDF locales de escritorio"
 
 [dependencies]
-eframe = { version = "0.33.3", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
 pdfium-render = { version = "=0.9.6", default-features = false, features = ["pdfium_8125", "image_025"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 lopdf = { version = "0.48", default-features = false }
 tempfile = "3"
+
+[target.'cfg(not(windows))'.dependencies]
+eframe = { version = "0.33.3", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+
+[target.'cfg(windows)'.dependencies]
+eframe = { version = "0.33.3", default-features = false, features = ["default_fonts", "wgpu"] }
+wgpu = { version = "27.0.1", default-features = false, features = ["dx12"] }
 
 [profile.release]
 strip = "symbols"
