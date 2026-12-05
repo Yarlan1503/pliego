@@ -36,11 +36,12 @@ Un comprobante y su anexo tienen que viajar juntos. Un escaneo llegó de cabeza.
 
 Si ya lo tienes abierto, prueba [juntar dos PDF](docs/uso.md#juntar-dos-pdf). La guía recorre la tarea desde **Añadir PDFs** hasta abrir la copia.
 
-## Para empezar en Fedora
+## Descargar Pliego
 
-**Pliego 0.1.6** está verificado en **Fedora 45, x86_64**. El repositorio contiene el código fuente en Rust y los pasos para generar un paquete. Windows no está validado.
+- **Windows de 64 bits:** [descarga el `.exe`](https://github.com/Yarlan1503/pliego/releases/download/v0.1.6/Pliego-0.1.6-Windows-x64.exe) y ábrelo con doble clic. No necesitas instalar nada.
+- **Fedora 45, x86_64:** [descarga y extrae el paquete](https://github.com/Yarlan1503/pliego/releases/download/v0.1.6/Pliego-0.1.6-Fedora-x86_64.tar.gz). Abre **Pliego** sin separar `runtime/` del ejecutable.
 
-Descarga [el paquete portátil y su suma SHA-256](https://github.com/Yarlan1503/pliego/releases/tag/v0.1.6). Si prefieres compilarlo, usa Rust estable, Git y las utilidades de [la guía de instalación](docs/instalacion.md):
+Las sumas de verificación están en [la publicación de Pliego 0.1.6](https://github.com/Yarlan1503/pliego/releases/tag/v0.1.6). Para compilar en Fedora, usa Rust estable, Git y las utilidades de [la guía de instalación](docs/instalacion.md):
 
 ```bash
 git clone https://github.com/Yarlan1503/pliego.git

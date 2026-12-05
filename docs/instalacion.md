@@ -2,9 +2,15 @@
 
 [← Volver al README](../README.md) · [Guía de uso](uso.md) · [Cómo funciona](arquitectura.md)
 
-La ruta comprobada es **Fedora 45 en x86_64**. Hace falta un escritorio con OpenGL y un selector de archivos disponible. El paquete es portátil dentro de ese entorno: no es un RPM, no instala servicios y no es un binario universal de Linux.
+## Windows de 64 bits
 
-## Si ya tienes el paquete
+Descarga [Pliego-0.1.6-Windows-x64.exe](https://github.com/Yarlan1503/pliego/releases/download/v0.1.6/Pliego-0.1.6-Windows-x64.exe) y ábrelo con doble clic. El archivo incluye los motores PDF y OCR y los idiomas español e inglés. No se instala, no necesita permisos de administrador y no requiere instalar el redistribuible de Visual C++ ni colocar DLL a su lado.
+
+El ejecutable no tiene firma digital, por lo que Windows puede mostrar un aviso de SmartScreen. Descárgalo solo de la publicación oficial. Ahí también está el `.sha256`; para comprobarlo en PowerShell, ejecuta `Get-FileHash .\Pliego-0.1.6-Windows-x64.exe` y compara el valor.
+
+## Fedora 45 en x86_64
+
+Hace falta un escritorio con OpenGL y un selector de archivos disponible. El paquete es portátil dentro de ese entorno: no es un RPM, no instala servicios y no es un binario universal de Linux.
 
 Descarga los dos archivos para Fedora en [la publicación de Pliego 0.1.6](https://github.com/Yarlan1503/pliego/releases/tag/v0.1.6).
 
@@ -19,7 +25,7 @@ cd Pliego-0.1.6-Fedora-x86_64
 
 No separes `runtime/` del ejecutable. Incluye PDFium, el ejecutable de Tesseract, sus bibliotecas y datos para español e inglés. La aplicación usa las bibliotecas gráficas y del sistema de Fedora; no necesita que instales PDFium o Tesseract por fuera del paquete. Puedes dejar esta carpeta en tu directorio personal y ejecutar Pliego sin `sudo`.
 
-## Si partes del código
+## Compilar en Fedora
 
 Necesitas **Rust estable y Cargo**, Git, un enlazador de C y las utilidades `curl`, `sha256sum`, `tar`, `dnf` (con el subcomando `download`), `rpmkeys`, `rpm2cpio`, `cpio` y `python3`. La preparación necesita conexión para descargar las dependencias; **usar Pliego después no requiere subir archivos ni conectarse a un servidor**.
 
@@ -32,7 +38,7 @@ bash scripts/package-fedora.sh
 
 El primer script comprueba el SHA-256 de PDFium, verifica la firma de los RPM que descarga y extrae los motores a `runtime/`. No instala esos RPM en el sistema. El segundo compila Pliego en modo *release*, ejecuta las pruebas junto a los motores y deja el `.tar.gz` y su `.sha256` en `dist/`. Aplica entonces los pasos de arriba para verificar y abrir el paquete. Ambos scripts están pensados para Fedora x86_64; no los trates como un instalador para cualquier distribución.
 
-## Ejecutar durante el desarrollo
+## Ejecutar durante el desarrollo en Fedora
 
 ```bash
 PLIEGO_PDFIUM="$PWD/runtime/libpdfium.so" \
@@ -43,7 +49,7 @@ PLIEGO_TESSDATA="$PWD/runtime/tessdata" \
 
 Las variables son solo para desarrollo. El ejecutable empaquetado encuentra los motores por su ubicación junto a `runtime/`. Para pruebas sin esos motores, usa `cargo test --locked`: las pruebas que los necesitan están marcadas como ignoradas por defecto. `bash scripts/package-fedora.sh` también ejecuta ese conjunto.
 
-## Diagnóstico
+## Diagnóstico en Fedora
 
 Dentro de la carpeta extraída:
 
