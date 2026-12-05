@@ -2,6 +2,12 @@
 
 [← Volver al README](README.md)
 
+## 0.1.4 — Copias fiables y menos trabajo al guardar
+
+- Si falla una escritura de PDFium, Pliego informa del error y no publica la copia incompleta, incluso si el motor devuelve éxito. El original permanece intacto.
+- **Organizar** y **Extraer** importan la selección de una vez, conservando el orden y los giros. **Comprimir** analiza el archivo una sola vez.
+- **Fotos a PDF** y la exportación JPG evitan copias innecesarias de píxeles. **Reconocer texto** reutiliza la configuración de Tesseract y no vuelve a abrir el PDF para contar páginas.
+
 ## 0.1.3 — Se ve cómo cambia el orden
 
 - **Subir** y **Bajar** animan el intercambio de filas en **Unir PDFs** y **Fotos a PDF**; el archivo movido se resalta y la app indica su nueva posición.

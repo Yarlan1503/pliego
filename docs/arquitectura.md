@@ -20,7 +20,7 @@ Hay dos rutas, según si el resultado es un solo archivo o varias imágenes. Las
 
 1. **Plan.** La interfaz toma el orden y las páginas de su estado actual. Cuando cambias una posición, el modelo se actualiza una vez; la animación dibuja el trayecto hasta ese orden. No calcula un orden distinto para la exportación.
 2. **Temporal.** Para un PDF, `save::pdf_copy` dirige el motor a un temporal en el directorio de destino. Para imágenes, `save::folder` reúne las salidas en un directorio temporal.
-3. **Comprobación.** La ruta PDF verifica que la copia no esté vacía y que contenga una cabecera PDF. Es un filtro básico, no una validación completa de fidelidad. Las pruebas vuelven a leer las salidas para comprobar páginas, orientación y texto.
+3. **Comprobación.** Pliego registra los errores de escritura del motor PDFium, aunque el motor devuelva éxito. La ruta PDF verifica además que la copia no esté vacía y que contenga una cabecera PDF. Es un filtro básico, no una validación completa de fidelidad. Las pruebas vuelven a leer las salidas para comprobar páginas, orientación y texto.
 4. **Publicación.** El archivo se publica con una operación que no sustituye un nombre existente, aun si otro proceso lo crea mientras Pliego trabaja. La exportación de imágenes reserva exclusivamente una carpeta nueva. Si falla una operación antes de publicar, no se anuncia una copia exitosa.
 
 ```mermaid

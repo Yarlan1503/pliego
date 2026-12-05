@@ -6,12 +6,12 @@ La ruta comprobada es **Fedora 45 en x86_64**. Hace falta un escritorio con Open
 
 ## Si ya tienes el paquete
 
-En la carpeta con `Pliego-0.1.3-Fedora-x86_64.tar.gz` y su archivo `.sha256`:
+En la carpeta con `Pliego-0.1.4-Fedora-x86_64.tar.gz` y su archivo `.sha256`:
 
 ```bash
-sha256sum -c Pliego-0.1.3-Fedora-x86_64.tar.gz.sha256
-tar -xzf Pliego-0.1.3-Fedora-x86_64.tar.gz
-cd Pliego-0.1.3-Fedora-x86_64
+sha256sum -c Pliego-0.1.4-Fedora-x86_64.tar.gz.sha256
+tar -xzf Pliego-0.1.4-Fedora-x86_64.tar.gz
+cd Pliego-0.1.4-Fedora-x86_64
 ./Pliego
 ```
 

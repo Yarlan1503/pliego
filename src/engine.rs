@@ -1,6 +1,8 @@
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Rgb, RgbImage};
 use pdfium_render::prelude::*;
+use std::fmt::Write as _;
 use std::fs;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug)]
@@ -86,6 +88,58 @@ fn open_pdf<'a>(p: &'a Pdfium, path: &Path) -> Result<PdfDocument<'a>, String> {
     })
 }
 
+struct CheckedWriter<W> {
+    inner: W,
+    error: Option<io::Error>,
+}
+
+impl<W: Write> CheckedWriter<W> {
+    fn check<T>(&mut self, op: impl FnOnce(&mut W) -> io::Result<T>) -> io::Result<T> {
+        if let Some(error) = &self.error {
+            return Err(error.kind().into());
+        }
+        op(&mut self.inner).map_err(|error| {
+            let kind = error.kind();
+            self.error = Some(error);
+            kind.into()
+        })
+    }
+}
+
+impl<W: Write> Write for CheckedWriter<W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.check(|inner| inner.write(bytes))
+    }
+
+    fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.check(|inner| inner.write_all(bytes))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.check(Write::flush)
+    }
+}
+
+pub(super) fn write_pdf_to<W: Write + 'static>(
+    doc: &PdfDocument<'_>,
+    writer: W,
+) -> Result<(), PdfiumError> {
+    // PDFium can return success even when the final write callback fails.
+    let mut sink = CheckedWriter {
+        inner: writer,
+        error: None,
+    };
+    let status = doc.save_to_writer(&mut sink);
+    match sink.error {
+        Some(error) => Err(PdfiumError::IoError(error)),
+        None => status,
+    }
+}
+
+fn write_pdf(doc: &PdfDocument<'_>, path: &Path) -> Result<(), PdfiumError> {
+    write_pdf_to(doc, fs::File::create(path).map_err(PdfiumError::IoError)?)
+}
+
 // PDFium page import does not preserve document-level interactive structures. Refuse
 // those rather than silently producing a misleading document. This is deliberately conservative.
 fn check_editable(path: &Path) -> Result<(), String> {
@@ -95,6 +149,10 @@ fn check_editable(path: &Path) -> Result<(), String> {
             path.display()
         )
     })?;
+    check_editable_doc(&doc, path)
+}
+
+fn check_editable_doc(doc: &lopdf::Document, path: &Path) -> Result<(), String> {
     if doc.is_encrypted() {
         return Err("No se pueden editar PDF cifrados o protegidos.".into());
     }
@@ -104,25 +162,15 @@ fn check_editable(path: &Path) -> Result<(), String> {
             lopdf::Object::Stream(s) => Some(&s.dict),
             _ => None,
         };
-        if let Some(d) = dict
-            && ([
-                b"AcroForm".as_slice(),
-                b"XFA",
-                b"Outlines",
-                b"Annots",
-                b"OpenAction",
-                b"AA",
-                b"ByteRange",
-                b"Perms",
-                b"Dests",
-                b"Names",
-                b"StructTreeRoot",
-                b"OCProperties",
-            ]
-            .iter()
-            .any(|k| d.has(k))
-                || d.get(b"FT").ok().and_then(|v| v.as_name().ok()) == Some(b"Sig"))
-        {
+        if dict.is_some_and(|dict| {
+            dict.iter().any(|(key, value)| match key.as_slice() {
+                b"AcroForm" | b"XFA" | b"Outlines" | b"Annots" | b"OpenAction" | b"AA"
+                | b"ByteRange" | b"Perms" | b"Dests" | b"Names" | b"StructTreeRoot"
+                | b"OCProperties" => true,
+                b"FT" => value.as_name().ok() == Some(b"Sig"),
+                _ => false,
+            })
+        }) {
             return Err(format!(
                 "No se puede editar {} sin riesgo de perder firmas, formularios, marcadores, enlaces u otras funciones interactivas.",
                 path.display()
@@ -165,12 +213,6 @@ fn dimensions(page: &PdfPage<'_>, dpi: u32) -> Result<(u32, u32), String> {
         return Err("La página es demasiado grande para esta resolución; reduzca los ppp.".into());
     }
     Ok((w as u32, h as u32))
-}
-
-pub fn page_count(path: &Path) -> Result<usize, String> {
-    let p = pdfium()?;
-    let doc = open_pdf(&p, path)?;
-    Ok(doc.pages().len() as usize)
 }
 
 pub fn inspect(path: &Path) -> Result<(usize, Vec<Thumb>), String> {
@@ -229,9 +271,7 @@ pub fn merge(inputs: &[PathBuf], out: &Path) -> Result<(), String> {
             .append(&source)
             .map_err(|e| format!("No se pudo añadir {}: {e}", path.display()))?;
     }
-    result
-        .save_to_file(out)
-        .map_err(|e| format!("No se pudo guardar el PDF unido: {e}"))
+    write_pdf(&result, out).map_err(|e| format!("No se pudo guardar el PDF unido: {e}"))
 }
 
 pub fn arrange(input: &Path, pages: &[PageSpec], out: &Path) -> Result<(), String> {
@@ -245,30 +285,40 @@ pub fn arrange(input: &Path, pages: &[PageSpec], out: &Path) -> Result<(), Strin
     let mut result = p
         .create_new_pdf()
         .map_err(|e| format!("No se pudo crear el PDF: {e}"))?;
+    let page_count = source.pages().len() as usize;
+    if let Some(spec) = pages.iter().find(|spec| spec.index >= page_count) {
+        return Err(format!(
+            "La página {} no existe.",
+            spec.index.saturating_add(1)
+        ));
+    }
+    // One import preserves the requested order and lets PDFium share resources across pages.
+    let mut selection = String::new();
     for spec in pages {
-        if spec.index >= source.pages().len() as usize {
-            return Err(format!(
-                "La página {} no existe.",
-                spec.index.saturating_add(1)
-            ));
+        if !selection.is_empty() {
+            selection.push(',');
         }
-        let index = result.pages().len();
-        result
-            .pages_mut()
-            .copy_page_from_document(&source, spec.index as i32, index)
-            .map_err(|e| format!("No se pudo copiar la página {}: {e}", spec.index + 1))?;
+        write!(&mut selection, "{}", spec.index + 1).expect("writing to String cannot fail");
+    }
+    result
+        .pages_mut()
+        .copy_pages_from_document(&source, &selection, 0)
+        .map_err(|e| format!("No se pudieron copiar las páginas seleccionadas: {e}"))?;
+    for (index, spec) in pages.iter().enumerate() {
+        let turns = spec.turns.rem_euclid(4);
+        if turns == 0 {
+            continue;
+        }
         let mut page = result
             .pages()
-            .get(index)
+            .get(index as i32)
             .map_err(|e| format!("No se pudo abrir la página copiada: {e}"))?;
         let old = page
             .rotation()
             .map_err(|e| format!("No se pudo leer la rotación: {e}"))?;
-        page.set_rotation(rotation(rotation_value(old) + spec.turns.rem_euclid(4)));
+        page.set_rotation(rotation(rotation_value(old) + turns));
     }
-    result
-        .save_to_file(out)
-        .map_err(|e| format!("No se pudo guardar el PDF organizado: {e}"))
+    write_pdf(&result, out).map_err(|e| format!("No se pudo guardar el PDF organizado: {e}"))
 }
 
 pub fn compress(input: &Path, out: &Path) -> Result<(u64, u64), String> {
@@ -279,7 +329,7 @@ pub fn compress(input: &Path, out: &Path) -> Result<(u64, u64), String> {
     let mut doc =
         lopdf::Document::load(input).map_err(|e| format!("No se pudo abrir el PDF: {e}"))?;
     // Preserve signed, encrypted, and interactive documents byte-for-byte.
-    if doc.is_encrypted() || check_editable(input).is_err() {
+    if check_editable_doc(&doc, input).is_err() {
         fs::copy(input, out).map_err(|e| format!("No se pudo copiar el PDF sin cambios: {e}"))?;
         return Ok((original, original));
     }
@@ -295,6 +345,20 @@ pub fn compress(input: &Path, out: &Path) -> Result<(u64, u64), String> {
     } else {
         Ok((original, compressed))
     }
+}
+
+fn flatten_on_white(image: DynamicImage) -> RgbImage {
+    if let DynamicImage::ImageRgb8(rgb) = image {
+        return rgb;
+    }
+    let rgba = image.into_rgba8();
+    let mut rgb = RgbImage::new(rgba.width(), rgba.height());
+    for (pixel, dst) in rgba.pixels().zip(rgb.pixels_mut()) {
+        let a = u32::from(pixel[3]);
+        let white = 255 * (255 - a) + 127;
+        *dst = Rgb([0, 1, 2].map(|i| ((u32::from(pixel[i]) * a + white) / 255) as u8));
+    }
+    rgb
 }
 
 pub fn photos(inputs: &[PathBuf], out: &Path) -> Result<(), String> {
@@ -335,15 +399,8 @@ pub fn photos(inputs: &[PathBuf], out: &Path) -> Result<(), String> {
             .map_err(|e| format!("No se pudo decodificar {}: {e}", path.display()))?;
         img.apply_orientation(orientation);
         // Flatten transparency against white while keeping the original pixels.
-        let rgba = img.to_rgba8();
-        let (w, h) = rgba.dimensions();
-        let mut rgb = RgbImage::new(w, h);
-        for (src, dst) in rgba.pixels().zip(rgb.pixels_mut()) {
-            let a = u32::from(src[3]);
-            *dst =
-                Rgb([0, 1, 2]
-                    .map(|i| ((u32::from(src[i]) * a + 255 * (255 - a) + 127) / 255) as u8));
-        }
+        let rgb = flatten_on_white(img);
+        let (w, h) = rgb.dimensions();
         let img = DynamicImage::ImageRgb8(rgb);
         let scale = (612.0_f32 / w as f32).min(792.0 / h as f32);
         let (iw, ih) = (w as f32 * scale, h as f32 * scale);
@@ -364,8 +421,7 @@ pub fn photos(inputs: &[PathBuf], out: &Path) -> Result<(), String> {
             )
             .map_err(|e| format!("No se pudo incorporar {}: {e}", path.display()))?;
     }
-    doc.save_to_file(out)
-        .map_err(|e| format!("No se pudo guardar el PDF de fotos: {e}"))
+    write_pdf(&doc, out).map_err(|e| format!("No se pudo guardar el PDF de fotos: {e}"))
 }
 
 pub fn export_images(
@@ -388,9 +444,10 @@ pub fn export_images(
     }
     let p = pdfium()?;
     let doc = open_pdf(&p, input)?;
-    let mut outputs = Vec::new();
+    let mut outputs = Vec::with_capacity(pages.len());
+    let page_count = doc.pages().len() as usize;
     for (n, &i) in pages.iter().enumerate() {
-        if i >= doc.pages().len() as usize {
+        if i >= page_count {
             return Err(format!("La página {} no existe.", i.saturating_add(1)));
         }
         let page = doc
@@ -405,15 +462,8 @@ pub fn export_images(
         let path = dir.join(format!("pagina-{:04}-{:04}.{ext}", i + 1, n + 1));
         distinct(input, &path)?;
         if fmt == ImageFormat::Jpeg {
-            let rgba = image.to_rgba8();
-            let mut rgb = RgbImage::new(rgba.width(), rgba.height());
-            for (s, d) in rgba.pixels().zip(rgb.pixels_mut()) {
-                let a = u32::from(s[3]);
-                *d =
-                    Rgb([0, 1, 2]
-                        .map(|j| ((u32::from(s[j]) * a + 255 * (255 - a) + 127) / 255) as u8));
-            }
-            rgb.save_with_format(&path, fmt)
+            flatten_on_white(image)
+                .save_with_format(&path, fmt)
                 .map_err(|e| format!("No se pudo guardar {}: {e}", path.display()))?;
         } else {
             image
@@ -437,6 +487,21 @@ mod tests {
     fn refuses_same_file() {
         let f = tempfile::NamedTempFile::new().unwrap();
         assert!(distinct(f.path(), f.path()).is_err());
+    }
+    #[test]
+    fn flatten_on_white_preserves_opaque_pixels_and_blends_alpha() {
+        let rgb = RgbImage::from_pixel(1, 1, Rgb([23, 87, 176]));
+        assert_eq!(flatten_on_white(DynamicImage::ImageRgb8(rgb.clone())), rgb);
+        let rgba = image::RgbaImage::from_raw(
+            3,
+            1,
+            vec![23, 87, 176, 255, 23, 87, 176, 0, 0, 32, 128, 128],
+        )
+        .unwrap();
+        assert_eq!(
+            flatten_on_white(DynamicImage::ImageRgba8(rgba)).into_raw(),
+            [23, 87, 176, 255, 255, 255, 127, 143, 191],
+        );
     }
     #[test]
     fn signed_document_is_not_rewritten() {

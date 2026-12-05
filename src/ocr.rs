@@ -1,7 +1,11 @@
 //! OCR of pages without existing text. Pages containing both text and images are
 //! deliberately skipped: adding OCR to those pages could duplicate existing text.
+use image::ImageEncoder;
+use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 use pdfium_render::prelude::PdfRenderConfig;
+use std::fs;
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -288,9 +292,81 @@ fn add_overlay(
     Ok(())
 }
 
-/// Add an invisible searchable text layer. Returns the number of pages OCR'd.
+struct OcrSession {
+    _temp: tempfile::TempDir,
+    image_path: PathBuf,
+    layer_path: PathBuf,
+    command: Command,
+}
+
+impl OcrSession {
+    fn new(language: &str) -> Result<Self, String> {
+        let temp = tempfile::tempdir().map_err(|e| err("Directorio temporal OCR", e))?;
+        let image_path = temp.path().join("page.png");
+        let base = temp.path().join("layer");
+        let layer_path = base.with_extension("pdf");
+        let program = executable()?;
+        let mut command = Command::new(&program);
+        command.arg(&image_path).arg(&base).args([
+            "-l",
+            language,
+            "--dpi",
+            "200",
+            "-c",
+            "textonly_pdf=1",
+            "-c",
+            "tessedit_create_pdf=1",
+        ]);
+        configure_runtime(&mut command, &program)?;
+        Ok(Self {
+            _temp: temp,
+            image_path,
+            layer_path,
+            command,
+        })
+    }
+
+    fn recognize(&mut self, image: &image::DynamicImage, page: usize) -> Result<Document, String> {
+        // This PNG is temporary. Use a fixed filter to avoid searching for the best
+        // filter on every row, without changing the pixels Tesseract sees.
+        let save_image = || -> image::ImageResult<()> {
+            let mut writer = BufWriter::new(fs::File::create(&self.image_path)?);
+            PngEncoder::new_with_quality(&mut writer, CompressionType::Fast, FilterType::Sub)
+                .write_image(
+                    image.as_bytes(),
+                    image.width(),
+                    image.height(),
+                    image.color().into(),
+                )?;
+            writer.flush()?;
+            Ok(())
+        };
+        save_image().map_err(|e| err("Guardar imagen OCR", e))?;
+        let output = self
+            .command
+            .output()
+            .map_err(|e| err("No se pudo ejecutar Tesseract", e))?;
+        if !output.status.success() {
+            return Err(format!(
+                "Tesseract falló en página {page}: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        let layer = Document::load(&self.layer_path).map_err(|e| err("PDF de Tesseract", e))?;
+        fs::remove_file(&self.layer_path).map_err(|e| err("Retirar capa OCR temporal", e))?;
+        Ok(layer)
+    }
+}
+
+#[derive(Debug)]
+pub struct Report {
+    pub processed: usize,
+    pub total: usize,
+}
+
+/// Add an invisible searchable text layer and report processed and total pages.
 /// Existing text pages, including pages mixing text and images, are skipped.
-pub fn run(input: &Path, out: &Path, language: &str) -> Result<usize, String> {
+pub fn run(input: &Path, out: &Path, language: &str) -> Result<Report, String> {
     if !matches!(language, "spa" | "eng" | "spa+eng") {
         return Err("Idioma OCR no admitido".into());
     }
@@ -337,8 +413,7 @@ pub fn run(input: &Path, out: &Path, language: &str) -> Result<usize, String> {
         return Err("Cantidad de páginas inconsistente".into());
     }
     let mut count = 0;
-    let mut exe = None;
-    let temp = tempfile::tempdir().map_err(|e| err("Directorio temporal OCR", e))?;
+    let mut session = None;
     for (i, &page_id) in pages.values().enumerate() {
         let page = pdf
             .pages()
@@ -362,39 +437,11 @@ pub fn run(input: &Path, out: &Path, language: &str) -> Result<usize, String> {
             .map_err(|e| err("Render OCR", e))?
             .as_image()
             .map_err(|e| err("Imagen OCR", e))?;
-        let image_path = temp.path().join("page.png");
-        image
-            .save(&image_path)
-            .map_err(|e| err("Guardar imagen OCR", e))?;
-        let base = temp.path().join(format!("layer-{i}"));
-        let program = match &exe {
-            Some(p) => p,
-            None => exe.insert(executable()?),
+        let session = match &mut session {
+            Some(existing) => existing,
+            None => session.insert(OcrSession::new(language)?),
         };
-        let mut cmd = Command::new(program);
-        cmd.arg(&image_path).arg(&base).args([
-            "-l",
-            language,
-            "--dpi",
-            "200",
-            "-c",
-            "textonly_pdf=1",
-            "-c",
-            "tessedit_create_pdf=1",
-        ]);
-        configure_runtime(&mut cmd, program)?;
-        let output = cmd
-            .output()
-            .map_err(|e| err("No se pudo ejecutar Tesseract", e))?;
-        if !output.status.success() {
-            return Err(format!(
-                "Tesseract falló en página {}: {}",
-                i + 1,
-                String::from_utf8_lossy(&output.stderr).trim()
-            ));
-        }
-        let layer =
-            Document::load(base.with_extension("pdf")).map_err(|e| err("PDF de Tesseract", e))?;
+        let layer = session.recognize(&image, i + 1)?;
         add_overlay(&mut doc, page_id, layer, w, h)?;
         count += 1;
     }
@@ -405,7 +452,10 @@ pub fn run(input: &Path, out: &Path, language: &str) -> Result<usize, String> {
         doc.save(out)
             .map_err(|e| err("No se pudo guardar el PDF OCR", e))?;
     }
-    Ok(count)
+    Ok(Report {
+        processed: count,
+        total: pages.len(),
+    })
 }
 
 #[cfg(test)]

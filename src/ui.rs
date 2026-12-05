@@ -348,7 +348,12 @@ impl App {
                     Tool::Organize | Tool::Extract => { crate::save::pdf_copy(&files,&target, |p| engine::arrange(&first,&specs,p))?; Ok(format!("PDF guardado en: {display}")) },
                     Tool::Compress => { let (before,after)=crate::save::pdf_copy(&files,&target, |p| engine::compress(&first,p))?; let warning=if after>=before {" No se redujo el tamaño; se guardó una copia sin cambios."} else {""}; Ok(format!("PDF guardado en: {display}\nPeso: {} → {}.{warning}",workbench::readable_size(before),workbench::readable_size(after))) },
                     Tool::Images => { let indexes:Vec<usize>=specs.iter().map(|p|p.index).collect(); let paths=crate::save::folder(&target, |p| engine::export_images(&first,&indexes,p,&format,dpi))?; Ok(format!("Se exportaron {} imágenes en: {display}",paths.len())) },
-                    Tool::Ocr => { let total=engine::page_count(&first).ok(); let count=crate::save::pdf_copy(&files,&target, |p| crate::ocr::run(&first,p,&lang))?; let warning=match total {Some(n) if count<n=>format!(" Se procesaron {count} de {n} páginas; las otras ya tenían texto."),Some(n)=>format!(" Se procesaron {count} de {n} páginas."),None=>format!(" Se procesaron {count} páginas.")}; Ok(format!("PDF guardado en: {display}.{warning}")) },
+                    Tool::Ocr => {
+                        let crate::ocr::Report { processed, total } =
+                            crate::save::pdf_copy(&files, &target, |p| crate::ocr::run(&first, p, &lang))?;
+                        let note = if processed < total { "; las otras ya tenían texto" } else { "" };
+                        Ok(format!("PDF guardado en: {display}. Se procesaron {processed} de {total} páginas{note}."))
+                    },
                 }
             })(); Event::Done(result.map(|details| SavedCopy { path: target, details }))
         });

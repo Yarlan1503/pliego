@@ -128,6 +128,36 @@ fn real_compress_is_never_larger_and_keeps_text() {
 
 #[test]
 #[ignore = "requires PDFium; run with the bundled runtime"]
+fn real_arrange_keeps_repeated_pages_and_their_independent_rotations() {
+    let _lock = native_ready();
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("original.pdf");
+    let output = dir.path().join("copia.pdf");
+    fixture(&input, &["Primera", "Ultima"], true);
+    let original = fs::read(&input).unwrap();
+    let pages = [(1, 0), (0, 0), (0, -1)].map(|(index, turns)| engine::PageSpec { index, turns });
+    save::pdf_copy(std::slice::from_ref(&input), &output, |tmp| {
+        engine::arrange(&input, &pages, tmp)
+    })
+    .unwrap();
+    assert_eq!(contents(&output), ["Ultima", "Primera", "Primera"]);
+    let p = engine::pdfium().unwrap();
+    let pdf = p.load_pdf_from_file(&output, None).unwrap();
+    use pdfium_render::prelude::PdfPageRenderRotation as Rotation;
+    let rotations: Vec<_> = pdf
+        .pages()
+        .iter()
+        .map(|page| page.rotation().unwrap())
+        .collect();
+    assert_eq!(
+        rotations,
+        [Rotation::None, Rotation::Degrees90, Rotation::None]
+    );
+    assert_eq!(fs::read(input).unwrap(), original);
+}
+
+#[test]
+#[ignore = "requires PDFium; run with the bundled runtime"]
 fn real_photo_pdf_roundtrip_png_and_jpeg() {
     let _lock = native_ready();
     let dir = tempfile::tempdir().unwrap();
@@ -188,11 +218,11 @@ fn real_ocr_retains_native_text_and_makes_scan_searchable() {
     let given = dir.path().join("escaneo-mixto.pdf");
     let original = include_bytes!("../tests/fixtures/ocr-mixto.pdf");
     fs::write(&given, original).unwrap();
-    let n = save::pdf_copy(std::slice::from_ref(&given), &output, |tmp| {
+    let report = save::pdf_copy(std::slice::from_ref(&given), &output, |tmp| {
         ocr::run(&given, tmp, "spa")
     })
     .unwrap();
-    assert_eq!(n, 1);
+    assert_eq!((report.processed, report.total), (1, 3));
     let extracted = contents(&output);
     assert!(extracted[0].contains("1936"));
     assert!(extracted[1].contains("4729"), "{extracted:?}");
@@ -208,4 +238,96 @@ fn real_ocr_retains_native_text_and_makes_scan_searchable() {
         "la capa OCR no debe cambiar los píxeles"
     );
     assert_eq!(fs::read(given).unwrap().as_slice(), original);
+}
+
+#[test]
+#[ignore = "requires PDFium and Tesseract; run with the bundled runtime"]
+fn real_ocr_processes_each_scan_and_copies_all_native_pdf_unchanged() {
+    let _lock = native_ready();
+    let dir = tempfile::tempdir().unwrap();
+    let fixture_path = dir.path().join("mixto.pdf");
+    fs::write(
+        &fixture_path,
+        include_bytes!("../tests/fixtures/ocr-mixto.pdf"),
+    )
+    .unwrap();
+    let input = dir.path().join("dos-escaneos.pdf");
+    engine::merge(&[fixture_path.clone(), fixture_path], &input).unwrap();
+    let output = dir.path().join("texto.pdf");
+    let original = fs::read(&input).unwrap();
+    let report = save::pdf_copy(std::slice::from_ref(&input), &output, |tmp| {
+        ocr::run(&input, tmp, "spa")
+    })
+    .unwrap();
+    assert_eq!((report.processed, report.total), (2, 6));
+    let text = contents(&output);
+    assert_eq!(text.len(), 6);
+    assert!(
+        text[1].contains("4729") && text[4].contains("4729"),
+        "{text:?}"
+    );
+    assert_eq!(fs::read(&input).unwrap(), original);
+
+    let input = dir.path().join("digital.pdf");
+    let output = dir.path().join("digital-copia.pdf");
+    fixture(&input, &["Texto existente", "Pagina dos"], false);
+    let report = save::pdf_copy(std::slice::from_ref(&input), &output, |tmp| {
+        ocr::run(&input, tmp, "spa")
+    })
+    .unwrap();
+    assert_eq!((report.processed, report.total), (0, 2));
+    assert_eq!(fs::read(input).unwrap(), fs::read(output).unwrap());
+}
+
+#[test]
+#[ignore = "requires PDFium; run with the bundled runtime"]
+fn real_pdf_write_error_in_last_block_does_not_publish_a_copy() {
+    use std::io::{self, Write};
+
+    struct FailAfter {
+        file: fs::File,
+        remaining: usize,
+    }
+
+    impl Write for FailAfter {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            if self.remaining == 0 {
+                return Err(io::Error::other("fallo de escritura inyectado"));
+            }
+            let n = self.file.write(&bytes[..bytes.len().min(self.remaining)])?;
+            self.remaining -= n;
+            Ok(n)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            self.file.flush()
+        }
+    }
+
+    let _lock = native_ready();
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("original.pdf");
+    let original = include_bytes!("../tests/fixtures/ocr-mixto.pdf");
+    fs::write(&source, original).unwrap();
+    let merged = dir.path().join("merged.pdf");
+    engine::merge(&[source.clone(), source.clone()], &merged).unwrap();
+    let engine = engine::pdfium().unwrap();
+    let pdf = engine.load_pdf_from_file(&merged, None).unwrap();
+    let full_len = pdf.save_to_bytes().unwrap().len();
+    assert!(full_len > 32_768, "la prueba necesita varios bloques");
+    let output = dir.path().join("copia.pdf");
+    let result = save::pdf_copy(std::slice::from_ref(&source), &output, |temp| {
+        let writer = FailAfter {
+            file: fs::File::create(temp).unwrap(),
+            remaining: full_len - 1,
+        };
+        engine::write_pdf_to(&pdf, writer).map_err(|e| e.to_string())
+    });
+    assert!(
+        !output.exists(),
+        "se publicó una copia incompleta: {result:?}"
+    );
+    assert!(result.unwrap_err().contains("fallo de escritura inyectado"));
+    assert_eq!(fs::read(source).unwrap().as_slice(), original);
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
 }

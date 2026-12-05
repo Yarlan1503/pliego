@@ -38,7 +38,7 @@ Si ya lo tienes abierto, prueba [juntar dos PDF](docs/uso.md#juntar-dos-pdf). La
 
 ## Para empezar en Fedora
 
-**Pliego 0.1.3** está verificado en **Fedora 45, x86_64**. El repositorio contiene el código fuente en Rust y los pasos para generar un paquete. Windows no está validado.
+**Pliego 0.1.4** está verificado en **Fedora 45, x86_64**. El repositorio contiene el código fuente en Rust y los pasos para generar un paquete. Windows no está validado.
 
 Con Rust estable, Git y las utilidades de [la guía de instalación](docs/instalacion.md) disponibles:
 
