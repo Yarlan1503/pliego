@@ -1,0 +1,57 @@
+name: Pliego portable para Windows
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
+      VCPKG_DISABLE_METRICS: '1'
+      VCPKG_DEFAULT_HOST_TRIPLET: x64-windows
+      VCPKG_BINARY_SOURCES: clear
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Compilar Pliego y localizar las pruebas
+        run: |
+          rustup target add x86_64-pc-windows-msvc
+          cargo build --locked --release --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw 'Falló cargo build' }
+          $messages = cargo test --locked --release --target x86_64-pc-windows-msvc --no-run --message-format=json
+          if ($LASTEXITCODE -ne 0) { throw 'Falló cargo test --no-run' }
+          $tests = @($messages | ForEach-Object { ConvertFrom-Json -InputObject $_ } |
+            Where-Object { $_.reason -eq 'compiler-artifact' -and $_.target.name -eq 'pliego' -and $_.profile.test -and $_.executable })
+          if ($tests.Count -ne 1) { throw 'No se encontró el binario de pruebas' }
+          "PLIEGO_WINDOWS_TEST=$($tests[0].executable)" >> $env:GITHUB_ENV
+      - name: Compilar Tesseract y Leptonica con enlace estático
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'vcpkg-pliego'
+          git init $root
+          if ($LASTEXITCODE -ne 0) { throw 'Falló git init' }
+          git -C $root fetch --depth=1 https://github.com/microsoft/vcpkg.git 486a3d0c50d99d9a58d1bbe479a846f62d831c6f
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo obtener vcpkg' }
+          git -C $root checkout --detach FETCH_HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Falló git checkout' }
+          $env:VCPKG_ROOT = $root
+          & (Join-Path $root 'bootstrap-vcpkg.bat') -disableMetrics
+          if ($LASTEXITCODE -ne 0) { throw 'Falló bootstrap-vcpkg' }
+          & (Join-Path $root 'vcpkg.exe') install 'tesseract[core]:x64-windows-static' --classic
+          if ($LASTEXITCODE -ne 0) { throw 'Falló vcpkg install' }
+          "PLIEGO_VCPKG_STATIC=$root\installed\x64-windows-static" >> $env:GITHUB_ENV
+      - name: Empaquetar y probar el ejecutable de un solo archivo
+        run: ./scripts/package-windows.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pliego-windows-x64
+          path: |
+            dist/Pliego-*-Windows-x64.exe
+            dist/Pliego-*-Windows-x64.exe.sha256
+          if-no-files-found: error
+          compression-level: 0

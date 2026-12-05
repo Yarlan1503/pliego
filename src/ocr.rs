@@ -54,6 +54,13 @@ fn executable() -> Result<PathBuf, String> {
 }
 
 fn configure_runtime(command: &mut Command, program: &Path) -> Result<(), String> {
+    // OCR runs in the background. Do not flash a console per page on Windows.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
     let Some(runtime) = program.parent() else {
         return Ok(());
     };
