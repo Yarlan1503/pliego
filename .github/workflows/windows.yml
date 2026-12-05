@@ -19,6 +19,12 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - name: Recuperar objetos del compilador Rust
+        id: rust-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: target/x86_64-pc-windows-msvc/release
+          key: windows-2022-x64-rust-crt-v1-${{ hashFiles('Cargo.lock') }}
       - name: Compilar Pliego y localizar las pruebas
         run: |
           rustup target add x86_64-pc-windows-msvc
@@ -30,6 +36,12 @@ jobs:
             Where-Object { $_.reason -eq 'compiler-artifact' -and $_.target.name -eq 'pliego' -and $_.profile.test -and $_.executable })
           if ($tests.Count -ne 1) { throw 'No se encontró el binario de pruebas' }
           "PLIEGO_WINDOWS_TEST=$($tests[0].executable)" >> $env:GITHUB_ENV
+      - name: Guardar objetos del compilador Rust
+        if: steps.rust-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: target/x86_64-pc-windows-msvc/release
+          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
       - name: Recuperar Tesseract compilado
         id: ocr-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4

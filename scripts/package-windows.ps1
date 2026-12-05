@@ -29,8 +29,9 @@ function Run-Wait([string]$exe, [string[]]$arguments, [int]$timeout) {
     if ($proc.ExitCode -ne 0) { throw "$exe devolvió $($proc.ExitCode)" }
 }
 function Verify-Imports([string]$path) {
-    $imports = @(llvm-objdump --private-headers $path | ForEach-Object {
-        if ($_ -match '^\s*DLL Name:\s+(\S+)') { $Matches[1] }
+    # Read only import descriptors: the export table also has a DLL Name field.
+    $imports = @(llvm-readobj --coff-imports $path | ForEach-Object {
+        if ($_ -match '^\s+Name:\s+(\S+\.dll)\s*$') { $Matches[1] }
     })
     if ($imports.Count -eq 0) { throw "Sin tabla de importaciones: $path" }
     foreach ($dll in $imports) {
