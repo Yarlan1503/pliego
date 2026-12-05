@@ -108,6 +108,44 @@ fn real_merge_reorder_rotate_and_extract_preserve_text() {
 
 #[test]
 #[ignore = "requires PDFium; run with the bundled runtime"]
+fn real_extract_two_then_three_never_changes_the_last_saved_copy() {
+    let _lock = native_ready();
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("tramite.pdf");
+    let saved = dir.path().join("paginas-2-y-4.pdf");
+    let retry = dir.path().join("paginas-2-3-y-4.pdf");
+    fixture(
+        &source,
+        &["Uno", "Dos", "Tres", "Cuatro", "Cinco", "Seis"],
+        false,
+    );
+    let original = fs::read(&source).unwrap();
+    let write = |out: &Path, pages: &[usize]| {
+        let specs = pages
+            .iter()
+            .map(|&index| engine::PageSpec { index, turns: 0 })
+            .collect::<Vec<_>>();
+        save::pdf_copy(std::slice::from_ref(&source), out, |tmp| {
+            engine::arrange(&source, &specs, tmp)
+        })
+    };
+
+    write(&saved, &[1, 3]).unwrap();
+    let saved_bytes = fs::read(&saved).unwrap();
+    assert_eq!(contents(&saved), ["Dos", "Cuatro"]);
+    assert!(write(&saved, &[1, 2, 3]).is_err());
+    assert_eq!(fs::read(&saved).unwrap(), saved_bytes);
+    assert!(write(&source, &[1, 2, 3]).is_err());
+
+    write(&retry, &[1, 2, 3]).unwrap();
+    assert_eq!(contents(&retry), ["Dos", "Tres", "Cuatro"]);
+    assert_eq!(fs::read(&source).unwrap(), original);
+    assert_eq!(fs::read(&saved).unwrap(), saved_bytes);
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 3);
+}
+
+#[test]
+#[ignore = "requires PDFium; run with the bundled runtime"]
 fn real_compress_is_never_larger_and_keeps_text() {
     let _lock = native_ready();
     let dir = tempfile::tempdir().unwrap();

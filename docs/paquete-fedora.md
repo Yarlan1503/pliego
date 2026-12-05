@@ -14,7 +14,7 @@ Mantén `runtime/` al lado de `Pliego`: contiene los motores de PDF y OCR en esp
 
 ## Una primera copia
 
-Elige **Unir PDFs**, añade dos documentos sencillos y usa los botones **Subir** y **Bajar** para fijar el orden. Pulsa **Guardar una copia…** y ponle un nombre nuevo. Cuando aparezca **Copia guardada**, puedes pulsar **Abrir resultado**.
+Elige **Unir PDFs**, añade dos documentos sencillos y usa los botones **Subir** y **Bajar** para fijar el orden. Pulsa **Guardar una copia…** y ponle un nombre nuevo. La confirmación y el botón para abrir el archivo aparecen juntos. Si editas el trabajo después, la última copia no cambia hasta que guardes otra.
 
 ## Si algo no abre
 

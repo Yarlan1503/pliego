@@ -22,6 +22,7 @@ Hay dos rutas, según si el resultado es un solo archivo o varias imágenes. Las
 2. **Temporal.** Para un PDF, `save::pdf_copy` dirige el motor a un temporal en el directorio de destino. Para imágenes, `save::folder` reúne las salidas en un directorio temporal.
 3. **Comprobación.** Pliego registra los errores de escritura del motor PDFium, aunque el motor devuelva éxito. La ruta PDF verifica además que la copia no esté vacía y que contenga una cabecera PDF. Es un filtro básico, no una validación completa de fidelidad. Las pruebas vuelven a leer las salidas para comprobar páginas, orientación y texto.
 4. **Publicación.** El archivo se publica con una operación que no sustituye un nombre existente, aun si otro proceso lo crea mientras Pliego trabaja. La exportación de imágenes reserva exclusivamente una carpeta nueva. Si falla una operación antes de publicar, no se anuncia una copia exitosa.
+5. **Resultado.** La confirmación describe el plan que realmente se guardó, no el que esté visible después de una edición. Los borradores y la referencia a la última copia se mantienen en la memoria de la aplicación durante la sesión; no se crea un archivo de borrador en el disco.
 
 ```mermaid
 sequenceDiagram
@@ -64,4 +65,4 @@ cargo clippy --release --locked --all-targets --no-deps -- -D warnings
 cargo test --locked
 ```
 
-Después, en Fedora x86_64, prepara los motores y ejecuta [`scripts/package-fedora.sh`](../scripts/package-fedora.sh), tal como explica [la guía de instalación](instalacion.md). Así se prueban también PDFium y Tesseract en la misma disposición de archivos del paquete. Usa documentos sintéticos: con el orden, las rotaciones, el texto y los bytes originales comprobados, una captura bonita por sí sola ya no es el único criterio de éxito.
+Después, en Fedora x86_64, prepara los motores y ejecuta [`scripts/package-fedora.sh`](../scripts/package-fedora.sh), tal como explica [la guía de instalación](instalacion.md). Así se prueban también PDFium y Tesseract en la misma disposición de archivos del paquete. Para verificar la interfaz, usa un PDF de seis hojas identificables: guarda la 2 y la 4, marca también la 3 y comprueba que la última copia sigue siendo la de dos páginas. Repite con el destino ocupado y tras volver a la portada. Prueba también la ventana de 560 × 480 para comprobar que la salida queda al alcance sin cubrir las miniaturas.

@@ -30,15 +30,15 @@ Un comprobante y su anexo tienen que viajar juntos. Un escaneo llegó de cabeza.
 | **Comprimir PDF** | Busca reducir el peso sin degradar las imágenes. Si no hay ahorro, te lo dice. |
 | **Organizar páginas** | Mueve, gira o quita hojas en una vista de miniaturas. Puedes deshacer cambios antes de guardar. |
 | **Extraer páginas** | Guarda en otro PDF solo las páginas que marcaste, en el orden de origen. |
-| **Fotos a PDF** | Coloca una foto JPG o PNG por hoja Carta, sin recortarla. |
+| **Fotos a PDF** | Muestra las miniaturas en orden y coloca una foto JPG o PNG por hoja Carta, sin recortarla. |
 | **PDF a imágenes** | Exporta las páginas elegidas como JPG o PNG en una carpeta nueva. |
 | **Reconocer texto** | Añade a un escaneo una capa de texto que puedes buscar y copiar, en español, inglés o ambos. |
 
-Si ya lo tienes abierto, prueba [juntar dos PDF](docs/uso.md#juntar-dos-pdf). La guía recorre la tarea desde **Añadir PDFs** hasta **Abrir resultado**.
+Si ya lo tienes abierto, prueba [juntar dos PDF](docs/uso.md#juntar-dos-pdf). La guía recorre la tarea desde **Añadir PDFs** hasta abrir la copia.
 
 ## Para empezar en Fedora
 
-**Pliego 0.1.4** está verificado en **Fedora 45, x86_64**. El repositorio contiene el código fuente en Rust y los pasos para generar un paquete. Windows no está validado.
+**Pliego 0.1.5** está verificado en **Fedora 45, x86_64**. El repositorio contiene el código fuente en Rust y los pasos para generar un paquete. Windows no está validado.
 
 Con Rust estable, Git y las utilidades de [la guía de instalación](docs/instalacion.md) disponibles:
 

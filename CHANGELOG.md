@@ -2,6 +2,13 @@
 
 [← Volver al README](README.md)
 
+## 0.1.5 — Mesa de trabajo
+
+- El resumen de la copia se distingue del trabajo que todavía no se ha guardado. El resultado y los errores aparecen junto a la acción de guardar.
+- Volver a la portada conserva el trabajo de cada herramienta durante la sesión. El archivo original no cambia y Pliego sigue sin reemplazar copias existentes.
+- **Fotos a PDF** muestra miniaturas y el orden de las hojas. **Organizar páginas** distingue la hoja activa de las páginas marcadas para exportar en otras herramientas.
+- En ventanas pequeñas, el paisaje ocupa menos altura y la salida queda al alcance durante la revisión de las páginas.
+
 ## 0.1.4 — Copias fiables y menos trabajo al guardar
 
 - Si falla una escritura de PDFium, Pliego informa del error y no publica la copia incompleta, incluso si el motor devuelve éxito. El original permanece intacto.

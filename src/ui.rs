@@ -7,10 +7,16 @@ use std::{
 };
 #[path = "art.rs"]
 mod art;
+#[path = "edition.rs"]
+mod edition;
 #[path = "motion.rs"]
 mod motion;
+#[path = "photo_thumbs.rs"]
+mod photo_thumbs;
 #[path = "workbench.rs"]
 mod workbench;
+use edition::Edition;
+use std::{collections::HashMap, sync::Arc};
 
 const CALIZA: Color32 = Color32::from_rgb(246, 240, 228);
 const PAPEL: Color32 = Color32::from_rgb(255, 252, 245);
@@ -19,7 +25,7 @@ const CENOTE: Color32 = Color32::from_rgb(9, 88, 79);
 const AGUA: Color32 = Color32::from_rgb(206, 234, 224);
 const SOL: Color32 = Color32::from_rgb(239, 184, 90);
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Tool {
     Merge,
     Compress,
@@ -82,9 +88,12 @@ enum Event {
 struct SavedCopy {
     path: PathBuf,
     details: String,
+    edition: Arc<Edition>,
 }
-struct App {
-    tool: Option<Tool>,
+struct Draft {
+    current: Option<Arc<Edition>>,
+    removed: Option<(usize, PathBuf)>,
+    photos: photo_thumbs::Cache,
     files: Vec<PathBuf>,
     pages: Vec<Page>,
     textures: Vec<TextureHandle>,
@@ -100,13 +109,23 @@ struct App {
     saved: Option<(SavedCopy, f64)>,
     file_swap: Option<motion::Swap>,
     page_swap: Option<motion::Swap>,
+}
+#[derive(Default)]
+struct App {
+    draft: Draft,
+    parked: HashMap<Tool, Draft>,
+    recent: Option<Tool>,
+    tool: Option<Tool>,
+    replacement: Option<PathBuf>,
     intro: Option<f64>,
     logo: Option<TextureHandle>,
 }
-impl Default for App {
+impl Default for Draft {
     fn default() -> Self {
         Self {
-            tool: None,
+            current: None,
+            removed: None,
+            photos: Default::default(),
             files: vec![],
             pages: vec![],
             textures: vec![],
@@ -122,19 +141,37 @@ impl Default for App {
             saved: None,
             file_swap: None,
             page_swap: None,
-            intro: None,
-            logo: None,
         }
     }
 }
 impl App {
     fn reset(&mut self, tool: Option<Tool>) {
-        *self = Self {
-            tool,
-            intro: self.intro,
-            logo: self.logo.take(),
-            ..Default::default()
+        if self.draft.receiver.is_some() {
+            return;
+        }
+        if let Some(previous) = self.tool.take() {
+            let draft = std::mem::take(&mut self.draft);
+            if !draft.files.is_empty() || draft.saved.is_some() || draft.removed.is_some() {
+                self.parked.insert(previous, draft);
+                self.recent = Some(previous);
+            }
+        }
+        self.tool = tool;
+        if let Some(tool) = tool {
+            self.draft = self.parked.remove(&tool).unwrap_or_default();
+        }
+    }
+    fn edition(&mut self, tool: Tool) -> Arc<Edition> {
+        if let Some(current) = &self.draft.current {
+            return current.clone();
+        }
+        let value = Edition::new(tool, &self.draft);
+        let current = match &self.draft.saved {
+            Some((saved, _)) if *saved.edition == value => saved.edition.clone(),
+            _ => Arc::new(value),
         };
+        self.draft.current = Some(current.clone());
+        current
     }
     fn spawn(
         &mut self,
@@ -143,10 +180,10 @@ impl App {
         job: impl FnOnce() -> Event + Send + 'static,
     ) {
         let (tx, rx) = mpsc::channel();
-        self.receiver = Some(rx);
-        self.busy = label.into();
-        self.status = None;
-        self.saved = None;
+        self.draft.receiver = Some(rx);
+        self.draft.busy = label.into();
+        self.draft.status = None;
+
         let ctx = ctx.clone();
         thread::spawn(move || {
             let event =
@@ -158,19 +195,23 @@ impl App {
         });
     }
     fn poll(&mut self, ctx: &egui::Context) {
-        let event = self.receiver.as_ref().and_then(|r| match r.try_recv() {
-            Ok(e) => Some(e),
-            Err(mpsc::TryRecvError::Disconnected) => Some(Event::Done(Err(
-                "El proceso terminó inesperadamente.".into(),
-            ))),
-            Err(mpsc::TryRecvError::Empty) => None,
-        });
+        let event = self
+            .draft
+            .receiver
+            .as_ref()
+            .and_then(|r| match r.try_recv() {
+                Ok(e) => Some(e),
+                Err(mpsc::TryRecvError::Disconnected) => Some(Event::Done(Err(
+                    "El proceso terminó inesperadamente.".into(),
+                ))),
+                Err(mpsc::TryRecvError::Empty) => None,
+            });
         if let Some(event) = event {
-            self.receiver = None;
-            self.busy.clear();
+            self.draft.receiver = None;
+            self.draft.busy.clear();
             match event {
                 Event::Preview(Ok((count, thumbs))) => {
-                    self.textures = thumbs
+                    self.draft.textures = thumbs
                         .into_iter()
                         .enumerate()
                         .filter_map(|(i, t)| {
@@ -190,16 +231,17 @@ impl App {
                             ))
                         })
                         .collect();
+                    self.draft.current = None;
                     let all = self.tool == Some(Tool::Images);
-                    self.pages = (0..count)
+                    self.draft.pages = (0..count)
                         .map(|index| Page {
                             index,
                             turns: 0,
                             selected: all,
                         })
                         .collect();
-                    self.focus = if count > 0 { Some(0) } else { None };
-                    self.status = Some((
+                    self.draft.focus = if count > 0 { Some(0) } else { None };
+                    self.draft.status = Some((
                         true,
                         format!(
                             "{count} páginas cargadas.{}",
@@ -212,14 +254,14 @@ impl App {
                     ));
                 }
                 Event::Preview(Err(e)) => {
-                    self.files.clear();
-                    self.status = Some((false, format!("No se pudo abrir el PDF: {e}")));
+                    self.draft.files.clear();
+                    self.draft.current = None;
+                    self.draft.status = Some((false, format!("No se pudo abrir el PDF: {e}")));
                 }
                 Event::Done(result) => match result {
-                    Ok(copy) => self.saved = Some((copy, ctx.input(|i| i.time))),
+                    Ok(copy) => self.draft.saved = Some((copy, ctx.input(|i| i.time))),
                     Err(e) => {
-                        self.status =
-                            Some((false, format!("No se pudo completar la operación: {e}")))
+                        self.draft.status = Some((false, e));
                     }
                 },
             }
@@ -237,38 +279,51 @@ impl App {
         };
         if tool.multi() {
             if let Some(paths) = dialog.pick_files() {
-                self.files.extend(paths);
-                self.file_swap = None;
-                self.status = None;
-                self.saved = None;
+                if tool == Tool::Photos {
+                    self.draft.photos.invalidate(&paths);
+                }
+                self.draft.files.extend(paths);
+                self.draft.file_swap = None;
+                self.draft.status = None;
+                self.draft.current = None;
             }
         } else if let Some(path) = dialog.pick_file() {
-            self.folder_name = format!(
-                "{}-imagenes",
-                path.file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("documento")
-            );
-            self.files = vec![path.clone()];
-            self.pages.clear();
-            self.page_swap = None;
-            self.textures.clear();
-            self.history.clear();
-            self.focus = None;
-            self.status = None;
-            self.saved = None;
-            if tool.previews() {
-                self.spawn(ctx, "Preparando páginas y miniaturas…", move || {
-                    Event::Preview(engine::inspect(&path))
-                });
+            if !self.draft.files.is_empty() {
+                self.replacement = Some(path);
+            } else {
+                self.replace_source(ctx, tool, path);
             }
         }
     }
+    fn replace_source(&mut self, ctx: &egui::Context, tool: Tool, path: PathBuf) {
+        self.draft.folder_name = format!(
+            "{}-imagenes",
+            path.file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("documento")
+        );
+        self.draft.files = vec![path.clone()];
+        self.draft.pages.clear();
+        self.draft.page_swap = None;
+        self.draft.textures.clear();
+        self.draft.history.clear();
+        self.draft.focus = None;
+        self.draft.status = None;
+        self.draft.current = None;
+        if tool.previews() {
+            self.spawn(ctx, "Preparando páginas y miniaturas…", move || {
+                Event::Preview(engine::inspect(&path))
+            });
+        }
+    }
     fn snapshot(&mut self) {
-        self.history.push((self.pages.clone(), self.focus));
+        self.draft
+            .history
+            .push((self.draft.pages.clone(), self.draft.focus));
     }
     fn suggested_name(&self, tool: Tool) -> String {
         let stem = self
+            .draft
             .files
             .first()
             .and_then(|p| p.file_stem())
@@ -287,12 +342,16 @@ impl App {
     }
     fn run(&mut self, ctx: &egui::Context) {
         let Some(tool) = self.tool else { return };
-        if self.files.is_empty() {
+        if self.draft.files.is_empty()
+            || (tool == Tool::Merge && self.draft.files.len() < 2)
+            || self.draft.receiver.is_some()
+        {
             return;
         }
-        let files = self.files.clone();
+        let files = self.draft.files.clone();
         let first = files[0].clone();
         let specs: Vec<PageSpec> = self
+            .draft
             .pages
             .iter()
             .filter(|p| tool == Tool::Organize || p.selected)
@@ -302,17 +361,17 @@ impl App {
             })
             .collect();
         if tool.previews() && specs.is_empty() {
-            self.status = Some((false, "Selecciona al menos una página.".into()));
+            self.draft.status = Some((false, "Selecciona al menos una página.".into()));
             return;
         }
         let dir = first.parent().unwrap_or(Path::new("."));
-        let format = self.format.to_string();
-        let dpi = self.dpi;
-        let lang = self.lang.to_string();
+        let format = self.draft.format.to_string();
+        let dpi = self.draft.dpi;
+        let lang = self.draft.lang.to_string();
         let target = if tool == Tool::Images {
-            let name = self.folder_name.trim();
+            let name = self.draft.folder_name.trim();
             if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\']) {
-                self.status = Some((
+                self.draft.status = Some((
                     false,
                     "Escribe un nombre de carpeta válido, sin barras.".into(),
                 ));
@@ -339,31 +398,86 @@ impl App {
             };
             path
         };
-        self.spawn(ctx,"Trabajando… Puedes esperar aquí; tus originales permanecen intactos.",move || {
-            let result: Result<String,String>=(|| {
-                let display=target.display().to_string();
-                match tool {
-                    Tool::Merge => { crate::save::pdf_copy(&files,&target, |p| engine::merge(&files,p))?; Ok(format!("PDF unido guardado en: {display}")) },
-                    Tool::Photos => { crate::save::pdf_copy(&files,&target, |p| engine::photos(&files,p))?; Ok(format!("PDF creado en: {display}")) },
-                    Tool::Organize | Tool::Extract => { crate::save::pdf_copy(&files,&target, |p| engine::arrange(&first,&specs,p))?; Ok(format!("PDF guardado en: {display}")) },
-                    Tool::Compress => { let (before,after)=crate::save::pdf_copy(&files,&target, |p| engine::compress(&first,p))?; let warning=if after>=before {" No se redujo el tamaño; se guardó una copia sin cambios."} else {""}; Ok(format!("PDF guardado en: {display}\nPeso: {} → {}.{warning}",workbench::readable_size(before),workbench::readable_size(after))) },
-                    Tool::Images => { let indexes:Vec<usize>=specs.iter().map(|p|p.index).collect(); let paths=crate::save::folder(&target, |p| engine::export_images(&first,&indexes,p,&format,dpi))?; Ok(format!("Se exportaron {} imágenes en: {display}",paths.len())) },
+        let edition = self.edition(tool);
+        self.spawn(
+            ctx,
+            if tool == Tool::Ocr {
+                "Reconociendo texto…"
+            } else {
+                "Guardando copia…"
+            },
+            move || {
+                let result: Result<String, String> = (|| match tool {
+                    Tool::Merge => {
+                        crate::save::pdf_copy(&files, &target, |p| engine::merge(&files, p))?;
+                        Ok(String::new())
+                    }
+                    Tool::Photos => {
+                        crate::save::pdf_copy(&files, &target, |p| engine::photos(&files, p))?;
+                        Ok(String::new())
+                    }
+                    Tool::Organize | Tool::Extract => {
+                        crate::save::pdf_copy(&files, &target, |p| {
+                            engine::arrange(&first, &specs, p)
+                        })?;
+                        Ok(String::new())
+                    }
+                    Tool::Compress => {
+                        let (before, after) = crate::save::pdf_copy(&files, &target, |p| {
+                            engine::compress(&first, p)
+                        })?;
+                        let warning = if after >= before {
+                            " No se redujo el tamaño; se guardó una copia sin cambios."
+                        } else {
+                            ""
+                        };
+                        Ok(format!(
+                            "Antes: {} · Después: {}.{warning}",
+                            workbench::readable_size(before),
+                            workbench::readable_size(after)
+                        ))
+                    }
+                    Tool::Images => {
+                        let indexes: Vec<usize> = specs.iter().map(|p| p.index).collect();
+                        let paths = crate::save::folder(&target, |p| {
+                            engine::export_images(&first, &indexes, p, &format, dpi)
+                        })?;
+                        Ok(format!("Se exportaron {} imágenes.", paths.len()))
+                    }
                     Tool::Ocr => {
                         let crate::ocr::Report { processed, total } =
-                            crate::save::pdf_copy(&files, &target, |p| crate::ocr::run(&first, p, &lang))?;
-                        let note = if processed < total { "; las otras ya tenían texto" } else { "" };
-                        Ok(format!("PDF guardado en: {display}. Se procesaron {processed} de {total} páginas{note}."))
-                    },
-                }
-            })(); Event::Done(result.map(|details| SavedCopy { path: target, details }))
-        });
+                            crate::save::pdf_copy(&files, &target, |p| {
+                                crate::ocr::run(&first, p, &lang)
+                            })?;
+                        let note = if processed < total {
+                            "; las otras ya tenían texto"
+                        } else {
+                            ""
+                        };
+                        Ok(format!(
+                            "Se procesaron {processed} de {total} páginas{note}."
+                        ))
+                    }
+                })();
+                Event::Done(result.map(|details| SavedCopy {
+                    path: target,
+                    details,
+                    edition,
+                }))
+            },
+        );
     }
     fn home(&mut self, ui: &mut egui::Ui) {
         let now = ui.input(|i| i.time);
         let started = *self.intro.get_or_insert(now);
         let reveal = motion::one_shot(ui.ctx(), started, motion::INTRO_SECONDS);
         let width = ui.available_width();
-        let (hero, _) = ui.allocate_exact_size(Vec2::new(width, 174.0), egui::Sense::hover());
+        let narrow = width < 650.0;
+        let compact = narrow || ui.clip_rect().height() < 500.0;
+        let (hero, _) = ui.allocate_exact_size(
+            Vec2::new(width, if compact { 120.0 } else { 174.0 }),
+            egui::Sense::hover(),
+        );
         let painter = ui.painter_at(hero);
         painter.rect(
             hero,
@@ -375,7 +489,7 @@ impl App {
         let inside = hero.shrink(8.0);
         let artwork = egui::Rect::from_min_max(
             egui::pos2(
-                hero.left() + width * if width < 650.0 { 0.59 } else { 0.54 },
+                hero.left() + width * if narrow { 0.59 } else { 0.54 },
                 inside.top(),
             ),
             inside.max,
@@ -384,30 +498,30 @@ impl App {
         let x = hero.left() + 22.0;
         let point = |y: f32| egui::pos2(x, hero.top() + y);
         painter.text(
-            point(24.0),
+            point(if compact { 12.0 } else { 24.0 }),
             egui::Align2::LEFT_TOP,
             "HERRAMIENTAS PARA PDF",
             egui::FontId::monospace(11.0),
             CENOTE,
         );
-        let (title, caption, bottom) = if width < 650.0 {
+        let (title, caption, bottom) = if narrow {
             (
                 "¿Qué necesitas\nhacer?",
                 "Tu archivo original queda intacto.",
-                123.0,
+                94.0,
             )
         } else {
             (
                 "¿Qué necesitas hacer?",
                 "Elige una tarea. Tu archivo original queda intacto.",
-                115.0,
+                if compact { 82.0 } else { 115.0 },
             )
         };
         painter.text(
-            point(48.0),
+            point(if compact { 32.0 } else { 48.0 }),
             egui::Align2::LEFT_TOP,
             title,
-            egui::FontId::proportional(if width < 650.0 { 26.0 } else { 34.0 }),
+            egui::FontId::proportional(if narrow { 26.0 } else { 34.0 }),
             TINTA,
         );
         painter.text(
@@ -417,6 +531,29 @@ impl App {
             egui::FontId::proportional(13.0),
             art::QUIET,
         );
+        if let Some(tool) = self.recent
+            && let Some(draft) = self.parked.get(&tool)
+        {
+            let file = draft
+                .files
+                .first()
+                .or_else(|| draft.removed.as_ref().map(|r| &r.1))
+                .or_else(|| draft.saved.as_ref().map(|s| &s.0.path));
+            if let Some(file) = file {
+                ui.add_space(6.0);
+                if ui
+                    .button(format!(
+                        "Continuar con {}",
+                        file.file_name().unwrap_or_default().to_string_lossy()
+                    ))
+                    .on_hover_text(tool.title())
+                    .clicked()
+                {
+                    self.reset(Some(tool));
+                    return;
+                }
+            }
+        }
         ui.add_space(18.0);
         let columns = if width >= 600.0 { 2 } else { 1 };
         let gap = ui.spacing().item_spacing.x;
@@ -453,46 +590,47 @@ impl App {
         }
     }
     fn saved_card(&mut self, ui: &mut egui::Ui) {
-        let Some((copy, started)) = &self.saved else {
+        let Some(tool) = self.tool else { return };
+        let current = self.edition(tool);
+        let Some((copy, started)) = &self.draft.saved else {
             return;
         };
         let t = motion::one_shot(ui.ctx(), *started, motion::SAVED_SECONDS);
-        let is_folder = self.tool == Some(Tool::Images);
+        let unchanged = Arc::ptr_eq(&current, &copy.edition)
+            && self.draft.receiver.is_none()
+            && !matches!(self.draft.status, Some((false, _)));
         let mut open = false;
-        ui.add_space(10.0);
         egui::Frame::new()
             .fill(art::blend(PAPEL, AGUA, t))
-            .corner_radius(9)
-            .inner_margin(12)
+            .corner_radius(7)
+            .inner_margin(6)
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(22.0), egui::Sense::hover());
-                    art::tick(
-                        ui.painter(),
-                        rect.translate(Vec2::new(0.0, 3.0 * (1.0 - t))),
-                        CENOTE,
-                    );
-                    ui.label(
-                        RichText::new(if is_folder {
-                            "Imágenes guardadas"
-                        } else {
-                            "Copia guardada"
-                        })
-                        .strong()
-                        .color(TINTA),
-                    );
-                });
-                ui.label(RichText::new(&copy.details).color(art::QUIET));
-                open = ui
-                    .button(if is_folder {
-                        "Abrir carpeta"
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong(if unchanged {
+                        "Copia guardada"
                     } else {
-                        "Abrir resultado"
-                    })
-                    .clicked();
+                        "Última copia"
+                    });
+                    open = ui
+                        .button(if tool == Tool::Images {
+                            "Abrir carpeta"
+                        } else {
+                            "Abrir copia"
+                        })
+                        .clicked();
+                });
+                ui.label(&copy.edition.summary);
+                ui.add(
+                    egui::Label::new(copy.path.file_name().unwrap_or_default().to_string_lossy())
+                        .truncate(),
+                )
+                .on_hover_text(copy.path.display().to_string());
+                if !copy.details.is_empty() {
+                    ui.label(&copy.details);
+                }
             });
         if open && let Err(e) = open_result(&copy.path) {
-            self.status = Some((
+            self.draft.status = Some((
                 false,
                 format!("La copia está guardada, pero no se pudo abrir: {e}"),
             ));
@@ -533,39 +671,11 @@ impl eframe::App for App {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(CALIZA).inner_margin(20))
             .show(ctx, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.set_max_width(ui.available_width().min(980.0));
-                    let busy = self.receiver.is_some();
-                    ui.add_enabled_ui(!busy, |ui| {
-                        if self.tool.is_none() {
-                            self.home(ui)
-                        } else {
-                            self.work(ui, ctx)
-                        }
-                    });
-                    if busy {
-                        ui.add_space(10.0);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spinner();
-                            ui.label(&self.busy);
-                        });
-                    }
-                    self.saved_card(ui);
-                    if let Some((ok, message)) = &self.status {
-                        ui.add_space(10.0);
-                        egui::Frame::new()
-                            .fill(if *ok {
-                                AGUA
-                            } else {
-                                Color32::from_rgb(255, 226, 211)
-                            })
-                            .corner_radius(8)
-                            .inner_margin(12)
-                            .show(ui, |ui| {
-                                ui.label(RichText::new(message).color(TINTA));
-                            });
-                    }
-                });
+                if self.tool.is_none() {
+                    egui::ScrollArea::vertical().show(ui, |ui| self.home(ui));
+                } else {
+                    self.work(ui, ctx);
+                }
             });
     }
 }
@@ -611,6 +721,105 @@ mod tests {
     use super::*;
 
     #[test]
+    fn selection_reverts_to_saved_recipe_after_collision_and_session_switch() {
+        let ctx = egui::Context::default();
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("original.pdf");
+        let target = dir.path().join("copia.pdf");
+        std::fs::write(&source, b"original").unwrap();
+        std::fs::write(&target, b"saved").unwrap();
+        let mut app = App {
+            tool: Some(Tool::Extract),
+            ..Default::default()
+        };
+        app.draft.files.push(source.clone());
+        app.draft.pages = (0..4)
+            .map(|index| Page {
+                index,
+                turns: 0,
+                selected: index == 1 || index == 3,
+            })
+            .collect();
+        let saved = app.edition(Tool::Extract);
+        assert_eq!(saved.summary, "2 páginas (2 y 4)");
+        app.draft.saved = Some((
+            SavedCopy {
+                path: target.clone(),
+                details: String::new(),
+                edition: saved.clone(),
+            },
+            0.0,
+        ));
+        app.draft.pages[2].selected = true;
+        app.draft.current = None;
+        let dirty = app.edition(Tool::Extract);
+        assert!(!Arc::ptr_eq(&dirty, &saved));
+        assert!(Arc::ptr_eq(&dirty, &app.edition(Tool::Extract)));
+        let out = target.clone();
+        app.spawn(&ctx, "Guardando copia…", move || {
+            let collision = crate::save::pdf_copy(&[source], &out, |_| -> Result<(), String> {
+                panic!("must not write")
+            })
+            .unwrap_err();
+            Event::Done(Err(collision))
+        });
+        assert!(app.draft.saved.is_some());
+        app.reset(None);
+        assert!(app.tool == Some(Tool::Extract));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while app.draft.receiver.is_some() {
+            assert!(std::time::Instant::now() < deadline);
+            app.poll(&ctx);
+            std::thread::yield_now();
+        }
+        assert!(matches!(app.draft.status, Some((false, _))));
+        assert_eq!(std::fs::read(&target).unwrap(), b"saved");
+        app.reset(None);
+        app.reset(Some(Tool::Organize));
+        app.reset(None);
+        app.reset(Some(Tool::Extract));
+        assert!(app.draft.pages[2].selected);
+        assert_eq!(app.draft.saved.as_ref().unwrap().0.path, target);
+        app.draft.pages[2].selected = false;
+        app.draft.current = None;
+        assert!(Arc::ptr_eq(&saved, &app.edition(Tool::Extract)));
+    }
+    #[test]
+    fn portable_session_keeps_order_rotation_focus_and_export_options() {
+        let mut app = App::default();
+        app.reset(Some(Tool::Organize));
+        app.draft.files.push("primero.pdf".into());
+        app.draft.pages = vec![
+            Page {
+                index: 2,
+                turns: 1,
+                selected: false,
+            },
+            Page {
+                index: 0,
+                turns: 0,
+                selected: false,
+            },
+        ];
+        app.draft.focus = Some(2);
+        app.reset(None);
+        app.reset(Some(Tool::Images));
+        app.draft.files.push("segundo.pdf".into());
+        app.draft.format = "png";
+        app.draft.dpi = 300;
+        app.draft.folder_name = "láminas".into();
+        app.reset(None);
+        app.reset(Some(Tool::Organize));
+        assert_eq!(app.draft.pages[0].index, 2);
+        assert_eq!(app.draft.pages[0].turns, 1);
+        assert_eq!(app.draft.focus, Some(2));
+        app.reset(None);
+        app.reset(Some(Tool::Images));
+        assert_eq!(app.draft.format, "png");
+        assert_eq!(app.draft.dpi, 300);
+        assert_eq!(app.draft.folder_name, "láminas");
+    }
+    #[test]
     fn rotate_button_animates_the_actual_preview() {
         fn text_pos(shape: &egui::Shape, label: &str) -> Option<egui::Pos2> {
             match shape {
@@ -633,11 +842,14 @@ mod tests {
         let ctx = egui::Context::default();
         let mut app = App {
             tool: Some(Tool::Organize),
-            focus: Some(0),
+            draft: Draft {
+                focus: Some(0),
+                ..Default::default()
+            },
             ..App::default()
         };
-        app.files.push(PathBuf::from("muestra.pdf"));
-        app.pages.push(Page {
+        app.draft.files.push(PathBuf::from("muestra.pdf"));
+        app.draft.pages.push(Page {
             index: 0,
             turns: 0,
             selected: true,
@@ -648,7 +860,7 @@ mod tests {
             Default::default(),
         );
         let id = texture.id();
-        app.textures.push(texture);
+        app.draft.textures.push(texture);
         let mut frame = |time, events| {
             ctx.run(
                 egui::RawInput {
@@ -702,8 +914,8 @@ mod tests {
             .find_map(|s| image_bounds(&s.shape, id))
             .unwrap();
         assert!(size.y > size.x);
-        assert_eq!(app.pages[0].turns, 1);
-        assert_eq!(app.history.len(), 1);
+        assert_eq!(app.draft.pages[0].turns, 1);
+        assert_eq!(app.draft.history.len(), 1);
     }
 
     #[test]
@@ -722,16 +934,16 @@ mod tests {
         ] {
             app.reset(tool);
             if tool.is_some() {
-                app.files.push(PathBuf::from("ejemplo.pdf"));
+                app.draft.files.push(PathBuf::from("ejemplo.pdf"));
                 if tool.is_some_and(Tool::previews) {
-                    app.pages = (0..3)
+                    app.draft.pages = (0..3)
                         .map(|index| Page {
                             index,
                             turns: 0,
                             selected: true,
                         })
                         .collect();
-                    app.focus = Some(0);
+                    app.draft.focus = Some(0);
                 }
             }
             let _ = ctx.run(egui::RawInput::default(), |ctx| {
