@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/media/primera-luz.png" width="800" alt="Portada de Pliego. Un sol se refleja en un cenote y siete botones nombran las tareas disponibles.">
+  <img src="docs/media/herramientas.png" width="800" alt="Portada de Pliego: siete fichas agrupadas en Trabajar con PDFs y Convertir y reconocer texto.">
 </p>
 
 Un comprobante y su anexo tienen que viajar juntos. Un escaneo llegó de cabeza. De un PDF largo solo necesitas dos páginas. En Pliego eliges la tarea, preparas la salida y guardas una copia. **No necesitas una cuenta, no se suben documentos y el original queda intacto.**
@@ -38,9 +38,9 @@ Si ya lo tienes abierto, prueba [juntar dos PDF](docs/uso.md#juntar-dos-pdf). La
 
 ## Para empezar en Fedora
 
-**Pliego 0.1.5** está verificado en **Fedora 45, x86_64**. El repositorio contiene el código fuente en Rust y los pasos para generar un paquete. Windows no está validado.
+**Pliego 0.1.6** está verificado en **Fedora 45, x86_64**. El repositorio contiene el código fuente en Rust y los pasos para generar un paquete. Windows no está validado.
 
-Con Rust estable, Git y las utilidades de [la guía de instalación](docs/instalacion.md) disponibles:
+Descarga [el paquete portátil y su suma SHA-256](https://github.com/Yarlan1503/pliego/releases/tag/v0.1.6). Si prefieres compilarlo, usa Rust estable, Git y las utilidades de [la guía de instalación](docs/instalacion.md):
 
 ```bash
 git clone https://github.com/Yarlan1503/pliego.git
@@ -61,6 +61,6 @@ Si quieres entender cómo se protege el original, [el recorrido del guardado](do
 
 ## Primera luz
 
-La identidad de Pliego se inspira en el equinoccio de primavera en la Riviera Maya. El sol y el cenote reciben a quien abre la aplicación; al elegir una tarea, el documento vuelve al centro. De [Tajo](https://github.com/Yarlan1503/tajo) toma esa idea: una herramienta pequeña puede tener carácter sin estorbar.
+La identidad de Pliego se inspira en el equinoccio de primavera en la Riviera Maya. El sol y el verde cenote se conservan en el logotipo; la portada abre directamente en las herramientas. De [Tajo](https://github.com/Yarlan1503/tajo) toma esa idea: una herramienta pequeña puede tener carácter sin estorbar.
 
 El repositorio es público; el código de Pliego todavía no tiene una licencia de reutilización declarada.

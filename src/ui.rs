@@ -23,7 +23,6 @@ const PAPEL: Color32 = Color32::from_rgb(255, 252, 245);
 const TINTA: Color32 = Color32::from_rgb(25, 45, 42);
 const CENOTE: Color32 = Color32::from_rgb(9, 88, 79);
 const AGUA: Color32 = Color32::from_rgb(206, 234, 224);
-const SOL: Color32 = Color32::from_rgb(239, 184, 90);
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Tool {
@@ -117,7 +116,6 @@ struct App {
     recent: Option<Tool>,
     tool: Option<Tool>,
     replacement: Option<PathBuf>,
-    intro: Option<f64>,
     logo: Option<TextureHandle>,
 }
 impl Default for Draft {
@@ -468,69 +466,34 @@ impl App {
         );
     }
     fn home(&mut self, ui: &mut egui::Ui) {
-        let now = ui.input(|i| i.time);
-        let started = *self.intro.get_or_insert(now);
-        let reveal = motion::one_shot(ui.ctx(), started, motion::INTRO_SECONDS);
-        let width = ui.available_width();
-        let narrow = width < 650.0;
-        let compact = narrow || ui.clip_rect().height() < 500.0;
-        let (hero, _) = ui.allocate_exact_size(
-            Vec2::new(width, if compact { 120.0 } else { 174.0 }),
-            egui::Sense::hover(),
-        );
-        let painter = ui.painter_at(hero);
-        painter.rect(
-            hero,
-            12,
-            Color32::from_rgb(241, 233, 218),
-            egui::Stroke::new(1.0_f32, Color32::from_rgb(225, 214, 194)),
-            egui::StrokeKind::Inside,
-        );
-        let inside = hero.shrink(8.0);
-        let artwork = egui::Rect::from_min_max(
-            egui::pos2(
-                hero.left() + width * if narrow { 0.59 } else { 0.54 },
-                inside.top(),
-            ),
-            inside.max,
-        );
-        art::landscape(&painter.with_clip_rect(artwork), artwork, reveal);
-        let x = hero.left() + 22.0;
-        let point = |y: f32| egui::pos2(x, hero.top() + y);
-        painter.text(
-            point(if compact { 12.0 } else { 24.0 }),
-            egui::Align2::LEFT_TOP,
-            "HERRAMIENTAS PARA PDF",
-            egui::FontId::monospace(11.0),
-            CENOTE,
-        );
-        let (title, caption, bottom) = if narrow {
-            (
-                "¿Qué necesitas\nhacer?",
-                "Tu archivo original queda intacto.",
-                94.0,
-            )
+        const GAP: f32 = 12.0;
+        const MIN_TILE: f32 = 180.0;
+        let available = ui.available_width();
+        let columns = if available >= 4.0 * MIN_TILE + 3.0 * GAP {
+            4
+        } else if available >= 2.0 * MIN_TILE + GAP {
+            2
         } else {
-            (
-                "¿Qué necesitas hacer?",
-                "Elige una tarea. Tu archivo original queda intacto.",
-                if compact { 82.0 } else { 115.0 },
-            )
+            1
         };
-        painter.text(
-            point(if compact { 32.0 } else { 48.0 }),
-            egui::Align2::LEFT_TOP,
-            title,
-            egui::FontId::proportional(if narrow { 26.0 } else { 34.0 }),
-            TINTA,
-        );
-        painter.text(
-            point(bottom),
-            egui::Align2::LEFT_TOP,
-            caption,
-            egui::FontId::proportional(13.0),
-            art::QUIET,
-        );
+        let gutters = GAP * (columns - 1) as f32;
+        // Keep the next group discoverable at the minimum window height.
+        let max_tile = if columns == 4 { 236.0 } else { 216.0 };
+        let tile = ((available - gutters) / columns as f32).min(max_tile);
+        let width = columns as f32 * tile + gutters;
+        ui.vertical_centered(|ui| {
+            ui.allocate_ui_with_layout(
+                Vec2::new(width, 0.0),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_width(width);
+                    ui.spacing_mut().item_spacing.x = GAP;
+                    self.home_tools(ui, columns, tile);
+                },
+            );
+        });
+    }
+    fn home_tools(&mut self, ui: &mut egui::Ui, columns: usize, card_width: f32) {
         if let Some(tool) = self.recent
             && let Some(draft) = self.parked.get(&tool)
         {
@@ -540,24 +503,23 @@ impl App {
                 .or_else(|| draft.removed.as_ref().map(|r| &r.1))
                 .or_else(|| draft.saved.as_ref().map(|s| &s.0.path));
             if let Some(file) = file {
-                ui.add_space(6.0);
                 if ui
-                    .button(format!(
-                        "Continuar con {}",
-                        file.file_name().unwrap_or_default().to_string_lossy()
-                    ))
+                    .add(
+                        egui::Button::new(format!(
+                            "Continuar con {}",
+                            file.file_name().unwrap_or_default().to_string_lossy()
+                        ))
+                        .truncate(),
+                    )
                     .on_hover_text(tool.title())
                     .clicked()
                 {
                     self.reset(Some(tool));
                     return;
                 }
+                ui.add_space(12.0);
             }
         }
-        ui.add_space(18.0);
-        let columns = if width >= 600.0 { 2 } else { 1 };
-        let gap = ui.spacing().item_spacing.x;
-        let card_width = (width - gap * (columns - 1) as f32) / columns as f32;
         let groups: [(&str, &[Tool]); 2] = [
             (
                 "Trabajar con PDFs",
@@ -584,7 +546,7 @@ impl App {
                     self.reset(selected);
                     return;
                 }
-                ui.add_space(4.0);
+                ui.add_space(8.0);
             }
             ui.add_space(13.0);
         }
@@ -916,6 +878,72 @@ mod tests {
         assert!(size.y > size.x);
         assert_eq!(app.draft.pages[0].turns, 1);
         assert_eq!(app.draft.history.len(), 1);
+    }
+
+    #[test]
+    fn home_tiles_keep_their_ratio_and_text_as_columns_change() {
+        let tools = [
+            Tool::Merge,
+            Tool::Compress,
+            Tool::Organize,
+            Tool::Extract,
+            Tool::Photos,
+            Tool::Images,
+            Tool::Ocr,
+        ];
+        // Cover the narrowest tiles at each breakpoint as well as real window widths.
+        for (width, columns) in [(340.0, 1), (388.0, 2), (560.0, 2), (772.0, 4), (1000.0, 4)] {
+            let ctx = egui::Context::default();
+            let mut app = App::default();
+            let output = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        Vec2::new(width, 1300.0),
+                    )),
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| app.home(ui));
+                },
+            );
+            let tiles: Vec<_> = output
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Rect(r) if r.fill == PAPEL => Some(r.rect.expand(0.8)),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(tiles.len(), tools.len(), "width {width}");
+            assert!(tiles[0].top() < 50.0, "no spacer above the tools");
+            assert_eq!(
+                tiles
+                    .iter()
+                    .take_while(|r| r.top() == tiles[0].top())
+                    .count(),
+                columns,
+            );
+            let row_center = (tiles[0].left() + tiles[columns - 1].right()) * 0.5;
+            assert!((row_center - width * 0.5).abs() < 1.0);
+            for (tile, tool) in tiles.iter().zip(tools) {
+                assert!((tile.width() / tile.height() - 1.5).abs() < 0.01);
+                assert!(tile.left() >= 0.0 && tile.right() <= width);
+                for label in [tool.title(), tool.description()] {
+                    let bounds = output
+                        .shapes
+                        .iter()
+                        .find_map(|s| match &s.shape {
+                            egui::Shape::Text(t) if t.galley.text() == label => {
+                                Some(t.visual_bounding_rect())
+                            }
+                            _ => None,
+                        })
+                        .unwrap();
+                    assert!(tile.contains_rect(bounds), "{label} overflowed at {width}");
+                }
+            }
+        }
     }
 
     #[test]

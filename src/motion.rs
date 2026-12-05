@@ -1,7 +1,6 @@
 use eframe::egui::{Context, Rect, Vec2};
 use std::time::Duration;
 
-pub(super) const INTRO_SECONDS: f64 = 0.22;
 pub(super) const SAVED_SECONDS: f64 = 0.28;
 pub(super) const TURN_SECONDS: f32 = 0.18;
 const SWAP_SECONDS: f64 = 0.27;

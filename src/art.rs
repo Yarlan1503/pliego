@@ -1,5 +1,5 @@
 //! Native vector artwork for Primera luz. Coordinates are in a 24 point grid.
-use super::{AGUA, CALIZA, CENOTE, PAPEL, SOL, TINTA, Tool};
+use super::{AGUA, CENOTE, PAPEL, TINTA, Tool};
 use eframe::egui::{self, Color32, Painter, Pos2, Rect, Shape, Stroke, Vec2};
 
 const EDGE: Color32 = Color32::from_rgb(198, 207, 194);
@@ -103,7 +103,8 @@ pub(super) fn symbol(p: &Painter, rect: Rect, tool: Tool) {
 }
 
 pub(super) fn card(ui: &mut egui::Ui, tool: Tool, width: f32) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 60.0), egui::Sense::click());
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(width, width * (2.0 / 3.0)), egui::Sense::click());
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), tool.title())
     });
@@ -127,30 +128,34 @@ pub(super) fn card(ui: &mut egui::Ui, tool: Tool, width: f32) -> egui::Response 
             ),
             egui::StrokeKind::Inside,
         );
-        let center = egui::pos2(rect.left() + 28.0, rect.center().y);
+        let inset = 14.0;
+        let x = rect.left() + inset;
+        let center = egui::pos2(x + 18.0, rect.top() + inset + 18.0);
         p.rect_filled(
-            Rect::from_center_size(center, Vec2::splat(34.0)),
-            7,
+            Rect::from_center_size(center, Vec2::splat(36.0)),
+            8,
             blend(Color32::from_rgb(234, 242, 235), AGUA, t),
         );
-        symbol(&p, Rect::from_center_size(center, Vec2::splat(22.0)), tool);
-        let x = rect.left() + 55.0;
-        p.text(
-            egui::pos2(x, rect.top() + 13.0),
-            egui::Align2::LEFT_TOP,
-            tool.title(),
+        symbol(&p, Rect::from_center_size(center, Vec2::splat(24.0)), tool);
+        let text_width = rect.width() - 2.0 * inset;
+        let title = p.layout(
+            tool.title().into(),
             egui::FontId::proportional(16.0),
             TINTA,
+            text_width,
         );
-        p.text(
-            egui::pos2(x, rect.top() + 34.0),
-            egui::Align2::LEFT_TOP,
-            tool.description(),
-            egui::FontId::proportional(12.0),
+        let description = p.layout(
+            tool.description().into(),
+            egui::FontId::proportional(13.0),
             QUIET,
+            text_width,
         );
-        let cx = rect.right() - 16.0;
-        let y = rect.center().y;
+        let y = rect.center().y + 2.0;
+        let description_y = y + title.size().y + 4.0;
+        p.galley(egui::pos2(x, y), title, TINTA);
+        p.galley(egui::pos2(x, description_y), description, QUIET);
+        let cx = rect.right() - inset - 6.0;
+        let y = center.y;
         p.add(Shape::line(
             vec![
                 egui::pos2(cx - 2.0, y - 4.0),
@@ -167,97 +172,6 @@ pub(super) fn blend(a: Color32, b: Color32, t: f32) -> Color32 {
     let ch =
         |a: u8, b: u8| egui::lerp(f32::from(a)..=f32::from(b), t.clamp(0.0, 1.0)).round() as u8;
     Color32::from_rgb(ch(a.r(), b.r()), ch(a.g(), b.g()), ch(a.b(), b.b()))
-}
-
-pub(super) fn landscape(p: &Painter, rect: Rect, reveal: f32) {
-    let pt = |x: f32, y: f32| {
-        Pos2::new(
-            rect.left() + rect.width() * x,
-            rect.top() + rect.height() * y,
-        )
-    };
-    let poly = |coords: &[(f32, f32)], color: Color32| {
-        p.add(Shape::convex_polygon(
-            coords.iter().map(|&(x, y)| pt(x, y)).collect(),
-            color,
-            Stroke::NONE,
-        ))
-    };
-    let line = |coords: &[(f32, f32)], color: Color32| {
-        p.add(Shape::line(
-            coords.iter().map(|&(x, y)| pt(x, y)).collect(),
-            Stroke::new(1.25_f32, color),
-        ))
-    };
-    p.rect_filled(rect, 0, Color32::from_rgb(240, 224, 188));
-    p.rect_filled(
-        Rect::from_min_max(pt(0., 0.), pt(1., 0.25)),
-        0,
-        Color32::from_rgb(246, 232, 201),
-    );
-    p.circle_filled(
-        pt(0.52, 0.40 + 0.075 * (1.0 - reveal)),
-        rect.height() * 0.215,
-        SOL.gamma_multiply(reveal),
-    );
-    p.rect_filled(Rect::from_min_max(pt(0., 0.65), rect.max), 0, CENOTE);
-    poly(
-        &[
-            (0., 0.65),
-            (0.28, 0.56),
-            (0.61, 0.63),
-            (1., 0.51),
-            (1., 0.65),
-        ],
-        Color32::from_rgb(70, 132, 116),
-    );
-    poly(
-        &[
-            (0., 0.67),
-            (0.21, 0.57),
-            (0.28, 0.57),
-            (0.31, 0.66),
-            (0.12, 0.76),
-            (0., 0.76),
-        ],
-        Color32::from_rgb(216, 198, 158),
-    );
-    poly(
-        &[(0.81, 0.), (1., 0.), (1., 0.62), (0.90, 0.57), (0.85, 0.43)],
-        Color32::from_rgb(207, 185, 145),
-    );
-    poly(
-        &[(0.92, 0.), (1., 0.), (1., 0.60), (0.94, 0.54)],
-        Color32::from_rgb(188, 165, 129),
-    );
-    for (n, (l, r)) in [
-        (0.41, 0.63),
-        (0.34, 0.61),
-        (0.42, 0.64),
-        (0.44, 0.58),
-        (0.38, 0.55),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let y = 0.68 + 0.055 * n as f32;
-        line(
-            &[(l, y), (r, y)],
-            Color32::from_rgb(246, 216, 151).gamma_multiply(reveal),
-        );
-    }
-    line(
-        &[(0.07, 0.89), (0.19, 0.84), (0.29, 0.86)],
-        AGUA.gamma_multiply(0.63),
-    );
-    line(
-        &[(0.67, 0.92), (0.81, 0.86), (0.99, 0.87)],
-        CALIZA.gamma_multiply(0.56),
-    );
-    line(
-        &[(0.71, 0.73), (0.78, 0.71), (0.89, 0.70)],
-        AGUA.gamma_multiply(0.56),
-    );
 }
 
 pub(super) fn image_at_angle(p: &Painter, area: Rect, texture: &egui::TextureHandle, angle: f32) {

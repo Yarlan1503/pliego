@@ -2,6 +2,10 @@
 
 [← Volver al README](README.md)
 
+## 0.1.6 — Las herramientas, de entrada
+
+- La portada abre directamente en las siete herramientas, sin el recuadro de bienvenida. Las fichas de proporción 3:2 se acomodan al ancho de la ventana.
+
 ## 0.1.5 — Mesa de trabajo
 
 - El resumen de la copia se distingue del trabajo que todavía no se ha guardado. El resultado y los errores aparecen junto a la acción de guardar.
