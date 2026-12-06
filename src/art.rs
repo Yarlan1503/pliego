@@ -95,7 +95,7 @@ pub(super) fn primary_icon_button(ui: &mut egui::Ui, icon: Icon, label: &str) ->
 
 fn button(ui: &mut egui::Ui, icon: Icon, label: egui::WidgetText, primary: bool) -> egui::Response {
     configure_tooltips(ui.ctx());
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(34.0), egui::Sense::click());
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(ACTION_SIDE), egui::Sense::click());
     #[cfg(test)]
     if ui.clip_rect().expand(1.0).contains_rect(rect) {
         let pass = ui.ctx().cumulative_pass_nr();
@@ -160,24 +160,65 @@ pub(super) fn icon_button_rect(ctx: &egui::Context, name: &str) -> Option<Rect> 
         .map(|(_, _, rect)| rect)
 }
 
-/// Draw the option value as adjacent text, not as part of the button.
-pub(super) fn option(ui: &mut egui::Ui, selected: bool, label: &str, hint: &str) -> bool {
-    ui.horizontal(|ui| {
-        configure_tooltips(ui.ctx());
-        let response = ui.add_sized([27.0, 27.0], egui::RadioButton::new(selected, ""));
-        response.widget_info(|| {
-            egui::WidgetInfo::selected(
-                egui::WidgetType::RadioButton,
-                response.enabled(),
-                selected,
-                label,
-            )
-        });
-        let clicked = action_hint(response, hint).clicked();
-        ui.label(label);
-        clicked && !selected
+pub(super) const ACTION_SIDE: f32 = 34.0;
+pub(super) const OPTION_SIDE: f32 = 27.0;
+
+/// Seed a wrapping row with its tallest control before placing the first label.
+pub(super) fn aligned_row<R>(
+    ui: &mut egui::Ui,
+    height: f32,
+    contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    ui.scope(|ui| {
+        let spacing = ui.spacing_mut();
+        spacing.interact_size.y = spacing.interact_size.y.max(height);
+        ui.horizontal_wrapped(contents).inner
     })
     .inner
+}
+
+/// Draw the option value as adjacent text, not as part of the button.
+pub(super) fn option(ui: &mut egui::Ui, selected: bool, label: &str, hint: &str) -> bool {
+    const SIDE: f32 = OPTION_SIDE;
+    const GAP: f32 = 5.0;
+    configure_tooltips(ui.ctx());
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let ink = ui.visuals().text_color();
+    let text = ui.painter().layout_no_wrap(label.into(), font, ink);
+    // Let the wrapping row place the complete option at its final height.
+    // An auto-sized nested horizontal row grows only after it is placed,
+    // so the first and subsequent options can inherit different baselines.
+    let (id, rect) = ui.allocate_space(Vec2::new(
+        SIDE + GAP + text.size().x,
+        SIDE.max(text.size().y),
+    ));
+    let radio = Rect::from_center_size(
+        Pos2::new(rect.left() + SIDE / 2.0, rect.center().y),
+        Vec2::splat(SIDE),
+    );
+    let mut control = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt(id)
+            .max_rect(radio)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    let response = control.add_sized(radio.size(), egui::RadioButton::new(selected, ""));
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::WidgetType::RadioButton,
+            response.enabled(),
+            selected,
+            label,
+        )
+    });
+    if ui.is_rect_visible(rect) {
+        ui.painter().galley(
+            Pos2::new(radio.right() + GAP, rect.center().y - text.size().y / 2.0),
+            text,
+            ink,
+        );
+    }
+    action_hint(response, hint).clicked() && !selected
 }
 
 pub(super) struct IconAction(pub(super) Icon, pub(super) &'static str);
@@ -449,6 +490,92 @@ pub(super) fn image_at_angle(p: &Painter, area: Rect, texture: &egui::TextureHan
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn label_and_action_share_a_center_even_if_the_label_comes_first() {
+        use super::*;
+        let ctx = egui::Context::default();
+        let frame = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                aligned_row(ui, ACTION_SIDE, |ui| {
+                    ui.strong("Hoja 1 de 2");
+                    icon_button(ui, Icon::ArrowRight, "Siguiente");
+                });
+            });
+        });
+        let center = frame
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == "Hoja 1 de 2" => {
+                    Some(text.pos.y + text.galley.size().y / 2.0)
+                }
+                _ => None,
+            })
+            .unwrap();
+        let button = icon_button_rect(&ctx, "Siguiente").unwrap();
+        assert!(
+            (center - button.center().y).abs() <= 0.75,
+            "{center} != {}",
+            button.center().y
+        );
+    }
+
+    #[test]
+    fn wrapped_radio_options_share_the_same_center_line() {
+        use super::*;
+        let labels = ["A4", "A3", "A5", "Carta", "Legal", "Personalizado"];
+        for width in [760.0, 340.0] {
+            let ctx = egui::Context::default();
+            let frame = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(width, 240.0))),
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            for label in labels {
+                                super::option(ui, false, label, label);
+                            }
+                        });
+                    });
+                },
+            );
+            let mut boxes = Vec::new();
+            let mut radios = Vec::new();
+            for shape in frame.shapes {
+                match shape.shape {
+                    egui::Shape::Text(text) if labels.contains(&text.galley.text()) => {
+                        boxes.push(Rect::from_min_size(text.pos, text.galley.size()));
+                    }
+                    egui::Shape::Circle(circle) => radios.push(circle.center),
+                    _ => {}
+                }
+            }
+            assert_eq!(boxes.len(), labels.len());
+            assert_eq!(radios.len(), labels.len());
+            for (text, radio) in boxes.iter().zip(&radios) {
+                assert!(
+                    (text.center().y - radio.y).abs() <= 0.75,
+                    "{width}: label {text:?}, mark {radio:?}"
+                );
+                assert!(radio.x < text.left());
+            }
+            let mut new_row = 1;
+            for pair in radios.windows(2) {
+                if pair[1].x > pair[0].x {
+                    assert!(
+                        (pair[1].y - pair[0].y).abs() <= 0.75,
+                        "{width}: uneven row {pair:?}"
+                    );
+                } else {
+                    assert!(pair[1].y > pair[0].y + 20.0);
+                    new_row += 1;
+                }
+            }
+            assert_eq!(new_row, if width == 760.0 { 1 } else { 2 });
+        }
+    }
     #[test]
     fn svg_texture_uses_actual_pixel_dimensions_and_alignment() {
         use super::*;

@@ -91,7 +91,7 @@ impl App {
             }
         });
         if self.draft.custom_image_profile {
-            ui.horizontal_wrapped(|ui| {
+            super::art::aligned_row(ui, super::art::OPTION_SIDE, |ui| {
                 ui.label("Formato");
                 for (value, label) in [("jpg", "JPG"), ("png", "PNG")] {
                     if super::art::option(ui, self.draft.format == value, label, label) {
@@ -195,7 +195,7 @@ impl App {
     }
 
     pub(super) fn compression_options(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal_wrapped(|ui| {
+        super::art::aligned_row(ui, super::art::OPTION_SIDE, |ui| {
             ui.label("Límite del trámite (opcional)");
             if ui
                 .add(

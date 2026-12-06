@@ -2,6 +2,11 @@
 
 [← Volver al README](README.md)
 
+## 2.1.1 — Controles alineados
+
+- Los selectores y sus etiquetas quedan en la misma línea en Tamaño de hoja, Dividir PDF, Compresión, exportación de imágenes y Reconocer texto. Las filas se mantienen alineadas cuando se envuelven en ventanas estrechas.
+- Los encabezados, los campos y los botones ya no se colocan a alturas distintas dentro de una misma fila.
+
 ## 2.1.0 — Divide un PDF y combina hojas entre documentos
 
 - **Dividir PDF** conserva la extracción por selección y añade un rango inclusivo y la división cada N páginas en una carpeta nueva.

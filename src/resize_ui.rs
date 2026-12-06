@@ -327,21 +327,19 @@ impl App {
         let mut changed = false;
         ui.horizontal_wrapped(|ui| {
             for preset in Preset::ALL {
-                ui.push_id(preset.label(), |ui| {
-                    if option(
-                        ui,
-                        "Formato de salida",
-                        preset.label(),
-                        draft.preset == preset,
-                    ) {
-                        draft.preset = preset;
-                        changed = true;
-                    }
-                });
+                if option(
+                    ui,
+                    "Formato de salida",
+                    preset.label(),
+                    draft.preset == preset,
+                ) {
+                    draft.preset = preset;
+                    changed = true;
+                }
             }
         });
         if draft.preset == Preset::Custom {
-            ui.horizontal_wrapped(|ui| {
+            art::aligned_row(ui, art::OPTION_SIDE, |ui| {
                 changed |= number(ui, "Ancho (mm)", &mut draft.width);
                 changed |= number(ui, "Alto (mm)", &mut draft.height);
             });
@@ -354,12 +352,10 @@ impl App {
                     resize::Orientation::Landscape,
                 ] {
                     let label = orientation_label(value);
-                    ui.push_id(label, |ui| {
-                        if option(ui, "Orientación", label, draft.orientation == value) {
-                            draft.orientation = value;
-                            changed = true;
-                        }
-                    });
+                    if option(ui, "Orientación", label, draft.orientation == value) {
+                        draft.orientation = value;
+                        changed = true;
+                    }
                 }
             });
         }
@@ -380,7 +376,7 @@ impl App {
         };
         ui.add_space(8.0);
         let mut navigate = None;
-        ui.horizontal_wrapped(|ui| {
+        art::aligned_row(ui, art::ACTION_SIDE, |ui| {
             ui.strong(format!("Hoja {} de {}", draft.index + 1, source.len()));
             if ui
                 .add_enabled_ui(draft.index > 0, |ui| {

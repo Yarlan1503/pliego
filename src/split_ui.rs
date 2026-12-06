@@ -168,14 +168,14 @@ impl App {
                 ui.label("Marca hojas en la cuadrícula para crear un solo PDF.");
             }
             Mode::Range => {
-                ui.horizontal_wrapped(|ui| {
+                art::aligned_row(ui, art::OPTION_SIDE, |ui| {
                     changed |= field(ui, "Desde", &mut draft.start, 45.0, 10);
                     changed |= field(ui, "Hasta", &mut draft.end, 45.0, 10);
                     ui.small(format!("{count} páginas en el original"));
                 });
             }
             Mode::Every => {
-                ui.horizontal_wrapped(|ui| {
+                art::aligned_row(ui, art::OPTION_SIDE, |ui| {
                     changed |= field(ui, "Páginas por archivo", &mut draft.every, 45.0, 10);
                     changed |= field(ui, "Carpeta nueva", &mut draft.folder, 126.0, 72);
                 });

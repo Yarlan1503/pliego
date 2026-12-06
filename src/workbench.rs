@@ -153,7 +153,7 @@ impl App {
     pub(super) fn work(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let Some(tool) = self.tool else { return };
         let busy = self.draft.receiver.is_some();
-        ui.horizontal_wrapped(|ui| {
+        art::aligned_row(ui, art::ACTION_SIDE, |ui| {
             if ui
                 .add_enabled(!busy, small_action("Todas las herramientas"))
                 .clicked()
@@ -244,7 +244,12 @@ impl App {
     fn source_card(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, tool: Tool) {
         box_style(PAPEL, 15).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            ui.horizontal_wrapped(|ui| {
+            let height = if self.draft.files.is_empty() {
+                ui.spacing().interact_size.y
+            } else {
+                art::ACTION_SIDE
+            };
+            art::aligned_row(ui, height, |ui| {
                 eyebrow(
                     ui,
                     if tool.multi() {
@@ -629,7 +634,12 @@ impl App {
         let edition = self.edition(tool);
         let selection = edition.count;
 
-        ui.horizontal_wrapped(|ui| {
+        let heading_height = if organizing {
+            ui.spacing().interact_size.y
+        } else {
+            art::ACTION_SIDE
+        };
+        art::aligned_row(ui, heading_height, |ui| {
             ui.label(
                 RichText::new(if organizing {
                     format!("Páginas · {count}")
@@ -653,7 +663,7 @@ impl App {
                 }
             }
         });
-        ui.horizontal_wrapped(|ui| {
+        art::aligned_row(ui, art::ACTION_SIDE, |ui| {
             if !organizing {
                 for (filtered, label) in [(false, "Ver todas"), (true, "Solo marcadas")] {
                     if art::option(ui, self.draft.only_marked == filtered, label, label) {
