@@ -38,12 +38,10 @@ Si ya lo tienes abierto, prueba [juntar dos PDF](docs/uso.md#juntar-dos-pdf). La
 
 ## Descargar Pliego
 
-La rama `main` contiene el código de **Pliego 0.1.9**. Los paquetes listos para descargar enlazados abajo son de **Pliego 0.1.6**.
+- **Windows de 64 bits:** [descarga el `.exe` de Pliego 0.1.9](https://github.com/Yarlan1503/pliego/releases/download/v0.1.9/Pliego-0.1.9-Windows-x64.exe) y ábrelo con doble clic. No necesitas instalar nada.
+- **Fedora 45, x86_64:** [descarga y extrae el paquete de Pliego 0.1.9](https://github.com/Yarlan1503/pliego/releases/download/v0.1.9/Pliego-0.1.9-Fedora-x86_64.tar.gz). Abre **Pliego** sin separar `runtime/` del ejecutable.
 
-- **Windows de 64 bits:** [descarga el `.exe`](https://github.com/Yarlan1503/pliego/releases/download/v0.1.6/Pliego-0.1.6-Windows-x64.exe) y ábrelo con doble clic. No necesitas instalar nada.
-- **Fedora 45, x86_64:** [descarga y extrae el paquete](https://github.com/Yarlan1503/pliego/releases/download/v0.1.6/Pliego-0.1.6-Fedora-x86_64.tar.gz). Abre **Pliego** sin separar `runtime/` del ejecutable.
-
-Las sumas de verificación están en [la publicación de Pliego 0.1.6](https://github.com/Yarlan1503/pliego/releases/tag/v0.1.6). Para compilar en Fedora, usa Rust estable, Git y las utilidades de [la guía de instalación](docs/instalacion.md):
+Las sumas de verificación están en [la publicación de Pliego 0.1.9](https://github.com/Yarlan1503/pliego/releases/tag/v0.1.9). Para compilar en Fedora, usa Rust estable, Git y las utilidades de [la guía de instalación](docs/instalacion.md):
 
 ```bash
 git clone https://github.com/Yarlan1503/pliego.git

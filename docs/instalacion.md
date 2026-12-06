@@ -2,26 +2,24 @@
 
 [← Volver al README](../README.md) · [Guía de uso](uso.md) · [Cómo funciona](arquitectura.md)
 
-Los paquetes enlazados en esta guía son de **Pliego 0.1.6**. Para usar el código de **Pliego 0.1.9** de la rama `main` en Fedora, sigue los pasos de [compilación](#compilar-en-fedora).
-
 ## Windows de 64 bits
 
-Descarga [Pliego-0.1.6-Windows-x64.exe](https://github.com/Yarlan1503/pliego/releases/download/v0.1.6/Pliego-0.1.6-Windows-x64.exe) y ábrelo con doble clic. El archivo incluye los motores PDF y OCR y los idiomas español e inglés. No se instala, no necesita permisos de administrador y no requiere instalar el redistribuible de Visual C++ ni colocar DLL a su lado.
+Descarga [Pliego-0.1.9-Windows-x64.exe](https://github.com/Yarlan1503/pliego/releases/download/v0.1.9/Pliego-0.1.9-Windows-x64.exe) y ábrelo con doble clic. El archivo incluye los motores PDF y OCR y los idiomas español e inglés. No se instala, no necesita permisos de administrador y no requiere instalar el redistribuible de Visual C++ ni colocar DLL a su lado.
 
-El ejecutable no tiene firma digital, por lo que Windows puede mostrar un aviso de SmartScreen. Descárgalo solo de la publicación oficial. Ahí también está el `.sha256`; para comprobarlo en PowerShell, ejecuta `Get-FileHash .\Pliego-0.1.6-Windows-x64.exe` y compara el valor.
+El ejecutable no tiene firma digital, por lo que Windows puede mostrar un aviso de SmartScreen. Descárgalo solo de la publicación oficial. Ahí también está el `.sha256`; para comprobarlo en PowerShell, ejecuta `Get-FileHash .\Pliego-0.1.9-Windows-x64.exe` y compara el valor.
 
 ## Fedora 45 en x86_64
 
 Hace falta un escritorio con OpenGL y un selector de archivos disponible. El paquete es portátil dentro de ese entorno: no es un RPM, no instala servicios y no es un binario universal de Linux.
 
-Descarga los dos archivos para Fedora en [la publicación de Pliego 0.1.6](https://github.com/Yarlan1503/pliego/releases/tag/v0.1.6).
+Descarga el paquete y su suma SHA-256 en [la publicación de Pliego 0.1.9](https://github.com/Yarlan1503/pliego/releases/tag/v0.1.9).
 
-En la carpeta con `Pliego-0.1.6-Fedora-x86_64.tar.gz` y su archivo `.sha256`:
+En la carpeta con `Pliego-0.1.9-Fedora-x86_64.tar.gz` y su archivo `.sha256`:
 
 ```bash
-sha256sum -c Pliego-0.1.6-Fedora-x86_64.tar.gz.sha256
-tar -xzf Pliego-0.1.6-Fedora-x86_64.tar.gz
-cd Pliego-0.1.6-Fedora-x86_64
+sha256sum -c Pliego-0.1.9-Fedora-x86_64.tar.gz.sha256
+tar -xzf Pliego-0.1.9-Fedora-x86_64.tar.gz
+cd Pliego-0.1.9-Fedora-x86_64
 ./Pliego
 ```
 
