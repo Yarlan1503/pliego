@@ -163,7 +163,7 @@ impl App {
         let Some(target) = rfd::FileDialog::new()
             .set_directory(source.parent().unwrap_or(Path::new(".")))
             .set_title("Guardar como archivo nuevo")
-            .set_file_name(self.suggested_name(Tool::Compress))
+            .set_file_name(self.suggested_name(Tool::Compress, &self.draft.files))
             .add_filter("PDF", &["pdf"])
             .save_file()
         else {

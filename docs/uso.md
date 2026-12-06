@@ -18,11 +18,21 @@ En la portada, las tarjetas de herramientas muestran su nombre y una descripció
 ## Preparar páginas
 
 - **Organizar páginas** sirve cuando quieres conservar el documento, pero cambiar su orden u orientación. Arrastra una miniatura y suéltala donde aparezca la línea de inserción. Si la hoja de destino está fuera de pantalla, acerca el puntero al borde superior o inferior de la lista para desplazarla. Con `Esc` puedes cancelar el arrastre. También puedes usar **Mover antes**, **Mover después** o girar a izquierda o derecha. Al moverla, la tarjeta distingue dónde quedará en la copia del número que tenía en el original. **Deshacer** recupera el estado anterior.
-- **Extraer páginas** sirve si solo quieres enviar algunas hojas. Marca las necesarias y usa **Solo marcadas** para revisarlas en el orden de la copia. Pliego no modifica lo que haya dentro de cada hoja: extraer unas páginas no equivale a tachar información.
+- **Dividir PDF** agrupa la extracción y la división en una sola herramienta. Pliego no modifica lo que haya dentro de cada hoja: extraer páginas no equivale a tachar información.
 
-En **Organizar páginas**, **Extraer páginas** y **PDF a imágenes**, pulsa **Ampliar** y usa **Anterior / Siguiente** para recorrer hojas sin cambiar lo que está seleccionado. Puedes verla completa o usar **Ampliar al doble**. **Cerrar** o `Esc` te devuelven a la hoja revisada. También puedes saltar por número desde la cuadrícula; en **Organizar** puedes hacerlo sin cerrar el visor con **Ir a posición**.
+En **Organizar páginas**, **Dividir PDF** (modo **Páginas marcadas**) y **PDF a imágenes**, pulsa **Ampliar** y usa **Anterior / Siguiente** para recorrer hojas sin cambiar lo que está seleccionado. Puedes verla completa o usar **Ampliar al doble**. **Cerrar** o `Esc` te devuelven a la hoja revisada. También puedes saltar por número desde la cuadrícula; en **Organizar** puedes hacerlo sin cerrar el visor con **Ir a posición**.
 
 Si guardas las páginas 2 y 4 y después marcas también la 3, la última copia sigue teniendo solo las páginas 2 y 4. El panel distingue esa copia de la selección que tienes ahora. Guarda una copia nueva con otro nombre para incluir la 3.
+
+## Dividir un PDF
+
+- **Páginas marcadas:** selecciona hojas; la copia las guarda en el orden original. Usa **Solo marcadas** para revisar la selección.
+- **Un rango:** escribe la primera y la última página, ambas incluidas. Por ejemplo, de 3 a 5 genera una copia de tres páginas.
+- **Cada N páginas:** escribe cuántas páginas van en cada archivo y el nombre de una carpeta nueva. Un PDF de cinco páginas dividido cada dos produce partes de 2, 2 y 1 página. Pliego no utiliza una carpeta ya existente.
+
+## Combinar páginas entre dos PDF
+
+**Unir PDFs** concatena documentos enteros. **Combinar PDFs** tiene dos paneles: elige el PDF **receptor** y el **donante**, del que tomarás algunas páginas. Marca varias páginas del donante y arrástralas juntas hasta la línea de inserción del receptor. También puedes activar una página receptora y usar los botones para copiar antes o después. Reordena las hojas del receptor con el ratón o con los botones de mover. Al guardar, Pliego escribe un único PDF nuevo: ninguno de los dos originales se modifica.
 
 ## Cambiar el tamaño de hoja
 

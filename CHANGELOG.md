@@ -2,6 +2,12 @@
 
 [← Volver al README](README.md)
 
+## 2.1.0 — Divide un PDF y combina hojas entre documentos
+
+- **Dividir PDF** conserva la extracción por selección y añade un rango inclusivo y la división cada N páginas en una carpeta nueva.
+- **Combinar PDFs** inserta una selección de páginas en el PDF receptor por arrastre. La composición se puede reordenar antes de guardar una copia sin cambiar los originales.
+- Se redibujaron los iconos SVG y se renderizan a la escala real de la pantalla para evitar bordes dentados en tamaños pequeños.
+
 ## 2.0.1 — Una sola portada, iconos en SVG
 
 - La portada reúne las ocho herramientas en una sola cuadrícula adaptable. Sus tarjetas vuelven a mostrar el nombre y la descripción; el resto de los botones sigue sin texto.

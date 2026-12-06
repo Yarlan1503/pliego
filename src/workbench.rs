@@ -82,13 +82,18 @@ impl Tool {
             Self::Merge => {
                 "Acomoda los PDFs en el orden en que deben aparecer en el documento nuevo."
             }
+            Self::Combine => {
+                "Copia páginas seleccionadas entre dos PDFs y acomódalas en el receptor."
+            }
             Self::Compress => {
                 "Compara cuánto pesaría la copia con distintos niveles de compresión."
             }
             Self::Organize => {
                 "Ordena, gira o quita páginas. La miniatura muestra cómo quedarán en la copia."
             }
-            Self::Extract => "Marca las páginas que quieres conservar en un PDF aparte.",
+            Self::Extract => {
+                "Extrae páginas marcadas, un rango o divide el PDF cada cierto número de páginas."
+            }
             Self::Resize => {
                 "Cambia el tamaño físico de todas las hojas, sin deformarlas ni recortarlas."
             }
@@ -110,9 +115,10 @@ impl Tool {
     fn output_label(self) -> &'static str {
         match self {
             Self::Merge => "Un solo PDF",
+            Self::Combine => "Una copia del PDF receptor con las hojas insertadas",
             Self::Compress => "Copia optimizada",
             Self::Organize => "Copia organizada",
-            Self::Extract => "PDF de páginas seleccionadas",
+            Self::Extract => "Un PDF de la selección o una carpeta con las partes",
             Self::Resize => "PDF con el tamaño de hoja ajustado",
             Self::Photos => "PDF de fotos",
             Self::Images => "Carpeta de imágenes",
@@ -175,8 +181,10 @@ impl App {
                 });
         } else {
             // Reserve real layout space; a long document only scrolls above this strip.
-            let mut strip: f32 = if self.draft.files.is_empty() {
+            let mut strip: f32 = if self.draft.files.is_empty() && !self.draft.combine.has_data() {
                 73.0
+            } else if tool == Tool::Combine {
+                106.0
             } else {
                 119.0
             };
@@ -185,6 +193,11 @@ impl App {
             }
             if self.draft.status.is_some() || busy {
                 strip += 36.0;
+            }
+            if tool == Tool::Combine {
+                // Keep room for the two independently scrolling lists even
+                // after a save. The output strip can scroll to its history.
+                strip = strip.min(122.0);
             }
             egui::TopBottomPanel::bottom("salida-compacta")
                 .exact_height(strip.min(ui.available_height() * 0.68))
@@ -195,6 +208,11 @@ impl App {
                         .auto_shrink([false, true])
                         .show(ui, |ui| self.output_card(ui, ctx, tool));
                 });
+        }
+        if tool == Tool::Combine {
+            ui.add_enabled_ui(!busy, |ui| self.combine_workspace(ui, ctx));
+            self.combine_replace_modal(ctx);
+            return;
         }
         egui::ScrollArea::vertical()
             .id_salt(("source-scroll", tool))
@@ -280,7 +298,10 @@ impl App {
             } else {
                 self.options(ui, tool);
             }
-            if tool.previews() && !self.draft.pages.is_empty() {
+            if tool.previews()
+                && !self.draft.pages.is_empty()
+                && (tool != Tool::Extract || self.draft.split.mode == super::split_ui::Mode::Marked)
+            {
                 ui.add_space(13.0);
                 self.pages_card(ui, ctx, tool);
             }
@@ -1214,7 +1235,9 @@ impl App {
     }
 
     fn options(&mut self, ui: &mut egui::Ui, tool: Tool) {
-        if tool == Tool::Images {
+        if tool == Tool::Extract {
+            self.split_options(ui);
+        } else if tool == Tool::Images {
             self.image_options(ui);
         } else if tool == Tool::Compress {
             self.compression_options(ui);
@@ -1242,7 +1265,10 @@ impl App {
         box_style(PAPEL, 8).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             eyebrow(ui, "COPIA DE SALIDA");
-            if !self.draft.files.is_empty() || self.draft.saved.is_some() {
+            if !self.draft.files.is_empty()
+                || self.draft.combine.has_data()
+                || self.draft.saved.is_some()
+            {
                 let dirty = self
                     .draft
                     .saved
@@ -1261,13 +1287,17 @@ impl App {
             }
             ui.small("El original no se modifica.")
                 .on_hover_text("Pliego no reemplaza archivos existentes.");
-            if !self.draft.files.is_empty() {
+            if !self.draft.files.is_empty() || self.draft.combine.has_data() {
                 let another = tool == Tool::Merge && self.draft.files.len() == 1;
                 let ready = (!tool.previews() || current.count > 0)
                     && (tool != Tool::Merge || another || self.merge_ready())
-                    && (tool != Tool::Resize || self.draft.resize.ready());
+                    && (tool != Tool::Resize || self.draft.resize.ready())
+                    && (tool != Tool::Extract || current.split_valid())
+                    && (tool != Tool::Combine || current.combine_plan().is_some());
                 let action_label = if another {
                     "Añadir otro PDF"
+                } else if tool == Tool::Extract && current.split_batch().is_some() {
+                    "Guardar las partes…"
                 } else if tool == Tool::Compress {
                     self.compression_action()
                 } else {

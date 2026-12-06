@@ -12,6 +12,7 @@ pub(super) enum Icon {
     Home,
     Open,
     Add,
+    Insert,
     Save,
     Search,
     ZoomIn,
@@ -186,38 +187,84 @@ impl egui::Widget for IconAction {
     }
 }
 
-// Display masks produced by build.rs from the authored SVGs. Upload each
-// texture once per egui context; tinting does not require new textures.
-type Mask = (&'static str, &'static [u8; 96 * 96]);
+// Keep the authored vector curves and render only once for each physical size.
+// A fixed 96 px texture loses coverage when LINEAR minifies it to a 20 px icon.
+type Svg = (&'static str, &'static [u8]);
 macro_rules! svg {
     ($name:literal) => {
         (
             $name,
-            include_bytes!(concat!(env!("OUT_DIR"), "/svg/", $name, ".alpha")),
+            include_bytes!(concat!("../assets/icons/", $name, ".svg")),
         )
     };
 }
 
-fn paint_svg(p: &Painter, rect: Rect, (name, alpha): Mask, ink: Color32) {
-    let key = egui::Id::new(("pliego-svg", name));
+fn raster_svg(bytes: &[u8], [w, h]: [u32; 2]) -> resvg::tiny_skia::Pixmap {
+    use resvg::{tiny_skia, usvg};
+    let tree = usvg::Tree::from_data(bytes, &usvg::Options::default()).expect("valid bundled SVG");
+    let scale = tiny_skia::Transform::from_scale(
+        w as f32 / tree.size().width(),
+        h as f32 / tree.size().height(),
+    );
+    let mut pixmap = tiny_skia::Pixmap::new(w, h).expect("positive bounded icon size");
+    resvg::render(&tree, scale, &mut pixmap.as_mut());
+    pixmap
+}
+
+fn pixel_box(rect: Rect, scale: f32) -> (Rect, [u32; 2]) {
+    let w = (rect.width() * scale).round().clamp(1.0, 256.0);
+    let h = (rect.height() * scale).round().clamp(1.0, 256.0);
+    let min = egui::pos2(
+        (rect.min.x * scale).round() / scale,
+        (rect.min.y * scale).round() / scale,
+    );
+    (
+        Rect::from_min_size(min, Vec2::new(w / scale, h / scale)),
+        [w as u32, h as u32],
+    )
+}
+
+fn paint_svg(p: &Painter, rect: Rect, (name, bytes): Svg, ink: Color32) {
+    if !rect.is_positive() || !rect.intersects(p.clip_rect()) {
+        return;
+    }
     let ctx = p.ctx();
-    let texture = ctx.data(|data| data.get_temp::<egui::TextureHandle>(key));
-    let texture = texture.unwrap_or_else(|| {
-        let pixels = alpha
+    let (rect, [w, h]) = pixel_box(rect, ctx.pixels_per_point());
+    type Cache = std::collections::VecDeque<(egui::Id, egui::TextureHandle)>;
+    let key = egui::Id::new((name, w, h));
+    let cache_id = egui::Id::new("pliego-svg-textures");
+    let cached = ctx.data_mut(|data| {
+        let cache = data.get_temp_mut_or_default::<Cache>(cache_id);
+        let index = cache.iter().position(|(id, _)| *id == key)?;
+        let entry = cache.remove(index)?;
+        let id = entry.1.id();
+        cache.push_back(entry);
+        Some(id)
+    });
+    let id = cached.unwrap_or_else(|| {
+        let pixmap = raster_svg(bytes, [w, h]);
+        let pixels = pixmap
+            .pixels()
             .iter()
-            .copied()
-            .map(Color32::from_white_alpha)
+            .map(|px| Color32::from_white_alpha(px.alpha()))
             .collect();
-        let tex = ctx.load_texture(
+        let texture = ctx.load_texture(
             name,
-            egui::ColorImage::new([96, 96], pixels),
+            egui::ColorImage::new([w as usize, h as usize], pixels),
             egui::TextureOptions::LINEAR,
         );
-        ctx.data_mut(|data| data.insert_temp(key, tex.clone()));
-        tex
+        let id = texture.id();
+        ctx.data_mut(|data| {
+            let cache = data.get_temp_mut_or_default::<Cache>(cache_id);
+            if cache.len() >= 128 {
+                cache.pop_front();
+            }
+            cache.push_back((key, texture));
+        });
+        id
     });
     p.image(
-        texture.id(),
+        id,
         rect,
         Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
         ink,
@@ -225,13 +272,14 @@ fn paint_svg(p: &Painter, rect: Rect, (name, alpha): Mask, ink: Color32) {
 }
 
 fn paint_icon(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
-    let mask: Mask = match icon {
+    let mask: Svg = match icon {
         Icon::ArrowLeft => svg!("arrow-left"),
         Icon::ArrowRight => svg!("arrow-right"),
         Icon::Close => svg!("close"),
         Icon::Home => svg!("home"),
         Icon::Open | Icon::Document => svg!("open"),
         Icon::Add => svg!("add"),
+        Icon::Insert => svg!("insert"),
         Icon::Save => svg!("save"),
         Icon::Search => svg!("search"),
         Icon::SelectAll => svg!("select-all"),
@@ -254,9 +302,17 @@ fn paint_icon(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
 pub(super) const QUIET: Color32 = Color32::from_rgb(72, 96, 88);
 
 pub(super) fn badge() -> egui::IconData {
-    let rgba: &[u8; 128 * 128 * 4] = include_bytes!(concat!(env!("OUT_DIR"), "/svg/pliego.rgba"));
+    let pixels = raster_svg(include_bytes!("../assets/pliego.svg"), [128, 128]);
+    let rgba = pixels
+        .pixels()
+        .iter()
+        .flat_map(|px| {
+            let c = px.demultiply();
+            [c.red(), c.green(), c.blue(), c.alpha()]
+        })
+        .collect();
     egui::IconData {
-        rgba: rgba.to_vec(),
+        rgba,
         width: 128,
         height: 128,
     }
@@ -267,8 +323,9 @@ pub(super) fn tick(p: &Painter, rect: Rect, color: Color32) {
 }
 
 pub(super) fn symbol(p: &Painter, rect: Rect, tool: Tool) {
-    let mask: Mask = match tool {
+    let mask: Svg = match tool {
         Tool::Merge => svg!("tool-merge"),
+        Tool::Combine => svg!("tool-combine"),
         Tool::Compress => svg!("tool-compress"),
         Tool::Organize => svg!("tool-organize"),
         Tool::Extract => svg!("tool-extract"),
@@ -392,6 +449,23 @@ pub(super) fn image_at_angle(p: &Painter, area: Rect, texture: &egui::TextureHan
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn svg_texture_uses_actual_pixel_dimensions_and_alignment() {
+        use super::*;
+        let src = Rect::from_min_size(Pos2::new(1.25, 5.75), Vec2::splat(23.0));
+        for (scale, side) in [(1.0, 23), (1.25, 29), (2.0, 46)] {
+            let (screen, target) = pixel_box(src, scale);
+            assert_eq!(target, [side, side]);
+            assert!((screen.min.x * scale).fract().abs() < 0.001);
+            assert!((screen.min.y * scale).fract().abs() < 0.001);
+            assert!((screen.width() * scale - side as f32).abs() < 0.001);
+            let image = raster_svg(svg!("arrow-right").1, target);
+            assert_eq!(image.width(), side);
+            assert_eq!(image.height(), side);
+            assert!(image.pixels().iter().any(|p| (1..255).contains(&p.alpha())));
+        }
+    }
+
     use super::*;
 
     fn tooltip_visible(output: &egui::FullOutput, text: &str) -> bool {

@@ -82,7 +82,7 @@ pub fn folder<T>(out: &Path, build: impl FnOnce(&Path) -> Result<T, String>) -> 
             .iter()
             .any(|e| !e.file_type().is_ok_and(|t| t.is_file()))
     {
-        return Err("La exportación no generó imágenes válidas.".into());
+        return Err("No se generaron archivos válidos para la carpeta de salida.".into());
     }
     fs::create_dir(out).map_err(|e| format!("No se pudo crear la carpeta de salida: {e}"))?;
     let mut created = Vec::new();
@@ -92,7 +92,7 @@ pub fn folder<T>(out: &Path, build: impl FnOnce(&Path) -> Result<T, String>) -> 
             // A same-filesystem hard link is cheap, but not all filesystems support it.
             if let Err(copy_err) = file(&destination, |temporary| {
                 fs::copy(entry.path(), temporary)
-                    .map_err(|e| format!("No se pudo copiar la imagen: {e}"))?;
+                    .map_err(|e| format!("No se pudo copiar el archivo: {e}"))?;
                 Ok(())
             }) {
                 for path in created {

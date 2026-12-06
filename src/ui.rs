@@ -10,6 +10,8 @@ use std::{
 };
 #[path = "art.rs"]
 mod art;
+#[path = "combine_ui.rs"]
+mod combine_ui;
 #[path = "edition.rs"]
 mod edition;
 #[path = "job_review.rs"]
@@ -24,6 +26,8 @@ mod photo_thumbs;
 mod resize_ui;
 #[path = "source_review.rs"]
 mod source_review;
+#[path = "split_ui.rs"]
+mod split_ui;
 #[path = "workbench.rs"]
 mod workbench;
 use edition::Edition;
@@ -41,6 +45,7 @@ const AGUA: Color32 = Color32::from_rgb(206, 234, 224);
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Tool {
     Merge,
+    Combine,
     Compress,
     Organize,
     Extract,
@@ -50,8 +55,9 @@ enum Tool {
     Ocr,
 }
 impl Tool {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Merge,
+        Self::Combine,
         Self::Compress,
         Self::Organize,
         Self::Extract,
@@ -64,9 +70,10 @@ impl Tool {
     fn title(self) -> &'static str {
         match self {
             Self::Merge => "Unir PDFs",
+            Self::Combine => "Combinar PDFs",
             Self::Compress => "Comprimir PDF",
             Self::Organize => "Organizar páginas",
-            Self::Extract => "Extraer páginas",
+            Self::Extract => "Dividir PDF",
             Self::Resize => "Tamaño de hoja",
             Self::Photos => "Fotos a PDF",
             Self::Images => "PDF a imágenes",
@@ -76,9 +83,10 @@ impl Tool {
     fn description(self) -> &'static str {
         match self {
             Self::Merge => "Varios archivos en uno",
+            Self::Combine => "Inserta hojas de un PDF en otro",
             Self::Compress => "Reducir el peso del archivo",
             Self::Organize => "Girar, ordenar o quitar",
-            Self::Extract => "Guardar solo las que necesitas",
+            Self::Extract => "Separa hojas, un rango o bloques",
             Self::Resize => "Cambiar el tamaño físico de todo el PDF",
             Self::Photos => "Convertir fotos en un documento",
             Self::Images => "Guardar una imagen por página",
@@ -88,6 +96,7 @@ impl Tool {
     fn action(self) -> &'static str {
         match self {
             Self::Merge
+            | Self::Combine
             | Self::Compress
             | Self::Organize
             | Self::Extract
@@ -114,7 +123,11 @@ struct Page {
 type CoverProbe = Result<(usize, Result<Thumb, String>), String>;
 type OcrProgress = Arc<Mutex<Option<(usize, usize)>>>;
 
+type ReviewedPreview = Result<(PathBuf, Vec<engine::PagePreview>, engine::PageDigest), String>;
+
 enum Event {
+    CombineSource(usize, ReviewedPreview),
+    SplitPreview(ReviewedPreview),
     Preview(Result<(PathBuf, Vec<engine::PagePreview>), String>),
     ResizeSource(Result<resize_ui::ResizeSource, String>),
     ResizePreview(Result<Thumb, String>),
@@ -159,6 +172,10 @@ struct MergeCover {
 struct Draft {
     current: Option<Arc<Edition>>,
     resize: resize_ui::ResizeDraft,
+    split: split_ui::SplitDraft,
+    combine: combine_ui::CombineDraft,
+    combine_digests: [Option<engine::PageDigest>; 2],
+    split_digest: Option<engine::PageDigest>,
     removed: Option<(usize, PathBuf)>,
     photos: photo_thumbs::Cache,
     photo_turns: Vec<i32>,
@@ -197,6 +214,7 @@ struct App {
     recent: Option<Tool>,
     tool: Option<Tool>,
     replacement: Option<PathBuf>,
+    combine_replacement: Option<(usize, PathBuf)>,
     page_drag: Option<usize>,
     file_drag: Option<usize>,
     detail: Option<Detail>,
@@ -210,6 +228,10 @@ impl Default for Draft {
         Self {
             current: None,
             resize: Default::default(),
+            split: Default::default(),
+            combine: Default::default(),
+            combine_digests: [None; 2],
+            split_digest: None,
             removed: None,
             photos: Default::default(),
             photo_turns: vec![],
@@ -249,6 +271,7 @@ impl App {
             return;
         }
         self.detail = None;
+        self.combine_replacement = None;
         self.source_detail = None;
         self.ocr_review = None;
         self.reveal_pages = false;
@@ -256,7 +279,11 @@ impl App {
         self.file_drag = None;
         if let Some(previous) = self.tool.take() {
             let draft = std::mem::take(&mut self.draft);
-            if !draft.files.is_empty() || draft.saved.is_some() || draft.removed.is_some() {
+            if !draft.files.is_empty()
+                || draft.saved.is_some()
+                || draft.removed.is_some()
+                || draft.combine.has_data()
+            {
                 self.parked.insert(previous, draft);
                 self.recent = Some(previous);
             }
@@ -322,10 +349,17 @@ impl App {
             zoomed,
             jump: String::new(),
         });
+        let split_review = (self.tool == Some(Tool::Extract)).then_some(self.draft.split_digest);
         self.start_job(
             ctx,
             "Cargando vista ampliada…",
-            move || Event::Detail(engine::page_detail(&path, index)),
+            move || {
+                Event::Detail(match split_review {
+                    Some(Some(digest)) => engine::transfer_page_detail(&path, digest, index),
+                    Some(None) => Err("Vuelve a abrir el PDF para revisar sus páginas.".into()),
+                    None => engine::page_detail(&path, index),
+                })
+            },
             |e| Event::Detail(Err(e)),
         );
     }
@@ -345,9 +379,32 @@ impl App {
             self.draft.receiver = None;
             self.draft.busy.clear();
             self.draft.progress = None;
+            let event = match event {
+                Event::SplitPreview(Ok((path, previews, digest))) => {
+                    self.draft.split_digest = Some(digest);
+                    Event::Preview(Ok((path, previews)))
+                }
+                Event::SplitPreview(Err(error)) => Event::Preview(Err(error)),
+                other => other,
+            };
             match event {
+                Event::SplitPreview(_) => unreachable!("converted above"),
+                Event::CombineSource(slot, result) => match result {
+                    Ok((path, previews, digest)) => {
+                        self.draft.combine_digests[slot] = Some(digest);
+                        self.draft.combine.start(slot, path, previews, ctx);
+                        self.draft.current = None;
+                        self.draft.status = None;
+                    }
+                    Err(error) => {
+                        self.draft.status = Some((false, error));
+                    }
+                },
                 Event::Preview(Ok((path, previews))) => {
                     self.use_source(path);
+                    if self.tool == Some(Tool::Extract) {
+                        self.draft.split.new_source(previews.len());
+                    }
                     let count = previews.len();
                     self.reveal_pages = count > 0;
                     (self.draft.page_sizes, self.draft.textures) = previews
@@ -490,9 +547,75 @@ impl App {
             }
         }
     }
+    fn choose_combine_source(&mut self, ctx: &egui::Context, slot: usize) {
+        if slot > 1 || self.draft.receiver.is_some() {
+            return;
+        }
+        let title = if slot == 0 {
+            "Elegir PDF receptor"
+        } else {
+            "Elegir PDF de origen"
+        };
+        let Some(path) = rfd::FileDialog::new()
+            .set_title(title)
+            .add_filter("PDF", &["pdf"])
+            .pick_file()
+        else {
+            return;
+        };
+        if self.draft.combine.loaded(slot) {
+            self.combine_replacement = Some((slot, path));
+        } else {
+            self.load_combine_source(ctx, slot, path);
+        }
+    }
+
+    fn load_combine_source(&mut self, ctx: &egui::Context, slot: usize, path: PathBuf) {
+        self.draft.status = None;
+        self.start_job(
+            ctx,
+            "Preparando las páginas del PDF…",
+            move || {
+                let result = engine::inspect_transfer(&path)
+                    .map(|(previews, digest)| (path, previews, digest));
+                Event::CombineSource(slot, result)
+            },
+            move |err| Event::CombineSource(slot, Err(err)),
+        );
+    }
+
+    fn combine_replace_modal(&mut self, ctx: &egui::Context) {
+        if self.combine_replacement.is_none() {
+            return;
+        }
+        let modal = egui::Modal::new(egui::Id::new("replace-combine-source")).show(ctx, |ui| {
+            ui.heading("¿Cambiar uno de los PDFs?");
+            ui.label("Si el nuevo archivo se abre correctamente, se reiniciará la composición. La última copia guardada no cambia.");
+            ui.horizontal(|ui| {
+                if art::icon_button(ui, art::Icon::Close, "Conservar edición").clicked() {
+                    self.combine_replacement = None;
+                }
+                if art::icon_button(ui, art::Icon::Open, "Cambiar PDF").clicked()
+                    && let Some((slot, path)) = self.combine_replacement.take() {
+                    self.load_combine_source(ctx, slot, path);
+                }
+            });
+        });
+        if modal.should_close() {
+            self.combine_replacement = None;
+        }
+    }
+
     fn replace_source(&mut self, ctx: &egui::Context, tool: Tool, path: PathBuf) {
         if tool == Tool::Resize {
             self.begin_resize_review(ctx, path);
+        } else if tool == Tool::Extract {
+            self.spawn(ctx, "Preparando páginas y miniaturas…", move || {
+                Event::SplitPreview(
+                    engine::inspect_transfer(&path)
+                        .map(|(previews, digest)| (path, previews, digest)),
+                )
+            });
         } else if tool.previews() {
             self.spawn(ctx, "Preparando páginas y miniaturas…", move || {
                 Event::Preview(engine::inspect(&path).map(|previews| (path, previews)))
@@ -532,16 +655,15 @@ impl App {
             .history
             .push((self.draft.pages.clone(), self.draft.focus));
     }
-    fn suggested_name(&self, tool: Tool) -> String {
-        let stem = self
-            .draft
-            .files
+    fn suggested_name(&self, tool: Tool, files: &[PathBuf]) -> String {
+        let stem = files
             .first()
             .and_then(|p| p.file_stem())
             .and_then(|s| s.to_str())
             .unwrap_or("documento");
         let suffix = match tool {
             Tool::Merge => "unido",
+            Tool::Combine => "combinado",
             Tool::Compress => "comprimido",
             Tool::Organize => "organizado",
             Tool::Extract => "paginas",
@@ -554,7 +676,7 @@ impl App {
     }
     fn run(&mut self, ctx: &egui::Context) {
         let Some(tool) = self.tool else { return };
-        if self.draft.files.is_empty()
+        if (tool != Tool::Combine && self.draft.files.is_empty())
             || (tool == Tool::Merge && self.draft.files.len() < 2)
             || (tool == Tool::Resize && !self.draft.resize.ready())
             || self.draft.receiver.is_some()
@@ -570,15 +692,23 @@ impl App {
         }
         let edition = self.edition(tool);
         let files = edition.files().to_vec();
-        let first = files[0].clone();
+        let Some(first) = files.first().cloned() else {
+            return;
+        };
         let specs = edition.page_specs();
-        if tool.previews() && specs.is_empty() {
+        let split_batch = edition.split_batch();
+        if (tool == Tool::Extract && !edition.split_valid())
+            || (tool.previews() && specs.is_empty() && split_batch.is_none())
+        {
             self.draft.status = Some((false, "Selecciona al menos una página.".into()));
             return;
         }
         let dir = first.parent().unwrap_or(Path::new("."));
         let lang = self.draft.lang.to_string();
-        let target = if let Some((_, _, name)) = edition.output_images() {
+        let folder_name = split_batch
+            .map(|(_, _, name)| name)
+            .or_else(|| edition.output_images().map(|(_, _, name)| name));
+        let target = if let Some(name) = folder_name {
             if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\']) {
                 self.draft.status = Some((
                     false,
@@ -588,7 +718,7 @@ impl App {
             }
             let Some(parent) = rfd::FileDialog::new()
                 .set_directory(dir)
-                .set_title("Elige la carpeta donde crear la carpeta de imágenes")
+                .set_title("Elige dónde crear la carpeta nueva")
                 .pick_folder()
             else {
                 return;
@@ -599,7 +729,7 @@ impl App {
             let Some(path) = rfd::FileDialog::new()
                 .set_directory(dir)
                 .set_title("Guardar como archivo nuevo")
-                .set_file_name(self.suggested_name(tool))
+                .set_file_name(self.suggested_name(tool, &files))
                 .add_filter("PDF", &["pdf"])
                 .save_file()
             else {
@@ -626,13 +756,51 @@ impl App {
                         })?;
                         Ok(String::new())
                     }
+                    Tool::Combine => {
+                        let plan = edition
+                            .combine_plan()
+                            .ok_or("Inserta páginas en el PDF receptor.")?;
+                        crate::save::pdf_copy(&files, &target, |p| {
+                            engine::combine_pages(
+                                &plan.files,
+                                plan.counts,
+                                edition.combine_digests()?,
+                                &plan.order,
+                                p,
+                            )
+                        })?;
+                        Ok(String::new())
+                    }
                     Tool::Photos => {
                         crate::save::pdf_copy(&files, &target, |p| {
                             engine::photos_with_turns(&files, edition.photo_turns(), p)
                         })?;
                         Ok(String::new())
                     }
-                    Tool::Organize | Tool::Extract => {
+                    Tool::Extract if edition.split_batch().is_some() => {
+                        let (chunk, count, _) = edition
+                            .split_batch()
+                            .ok_or("Falta el número de páginas por parte.")?;
+                        let parts = crate::save::folder(&target, |staged| {
+                            engine::split_every(
+                                &first,
+                                count,
+                                Some(edition.split_review()?.1),
+                                chunk,
+                                staged,
+                            )
+                        })?;
+                        Ok(format!("{parts} PDF en la carpeta nueva"))
+                    }
+                    Tool::Extract => {
+                        let (count, digest) = edition.split_review()?;
+                        let indexes = edition.visible_ids().collect::<Vec<_>>();
+                        crate::save::pdf_copy(&files, &target, |staged| {
+                            engine::extract_pages(&first, count, digest, &indexes, staged)
+                        })?;
+                        Ok(String::new())
+                    }
+                    Tool::Organize => {
                         crate::save::pdf_copy(&files, &target, |p| {
                             engine::arrange(&first, &specs, p)
                         })?;
@@ -1253,6 +1421,7 @@ mod tests {
             Some(Tool::Compress),
             Some(Tool::Organize),
             Some(Tool::Extract),
+            Some(Tool::Combine),
             Some(Tool::Resize),
             Some(Tool::Photos),
             Some(Tool::Images),

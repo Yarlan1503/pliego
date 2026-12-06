@@ -22,6 +22,12 @@ pub struct PageSpec {
     pub turns: i32,
 }
 
+#[path = "page_transfer.rs"]
+mod page_transfer;
+pub use page_transfer::{
+    PageDigest, combine_pages, extract_pages, inspect_transfer, split_every, transfer_page_detail,
+};
+
 const MAX_PIXELS: u64 = 40_000_000;
 const MAX_SIDE: u32 = 12_000;
 
@@ -223,6 +229,10 @@ pub fn raster_dimensions(width: f32, height: f32, dpi: u32) -> Result<(u32, u32)
 pub fn inspect(path: &Path) -> Result<Vec<PagePreview>, String> {
     let p = pdfium()?;
     let doc = open_pdf(&p, path)?;
+    inspect_document(&doc)
+}
+
+fn inspect_document(doc: &PdfDocument<'_>) -> Result<Vec<PagePreview>, String> {
     let pages = doc.pages();
     let count = pages.len() as usize;
     let mut previews = Vec::with_capacity(count);

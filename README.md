@@ -18,20 +18,21 @@
 
 Un comprobante y su anexo tienen que viajar juntos. Un escaneo llegó de cabeza. De un PDF largo solo necesitas dos páginas. En Pliego eliges la tarea, preparas la salida y guardas una copia. **No necesitas una cuenta, no se suben documentos y el original queda intacto.**
 
-## Ocho herramientas, una forma de trabajar
+## Nueve herramientas, una forma de trabajar
 
 | Necesitas… | Pliego hace… |
 | :--- | :--- |
 | **Unir PDFs** | Junta los archivos en el orden de la lista. Arrástralos o usa los botones y revisa el rango de salida de cada uno. |
+| **Combinar PDFs** | Arrastra varias páginas de un PDF a otro, colócalas en el punto de inserción y reordena la copia. |
 | **Comprimir PDF** | Compara cuánto pesa cada copia antes de guardar: Sin pérdida, Equilibrada y Máxima. Los dos últimos niveles pueden reducir el detalle de las imágenes. |
 | **Organizar páginas** | Arrastra, gira o quita hojas en una vista de miniaturas. Puedes deshacer cambios antes de guardar. |
-| **Extraer páginas** | Guarda en otro PDF solo las páginas que marcaste, en el orden de origen. |
+| **Dividir PDF** | Guarda las páginas marcadas, extrae un rango o crea un PDF por cada N páginas. |
 | **Tamaño de hoja** | Cambia las dimensiones físicas de todo el PDF a A4, A3, A5, Carta, Legal o a tus propias medidas. Revisa el ajuste sin recortar antes de guardar. |
 | **Fotos a PDF** | Ordena las fotos arrastrándolas, gíralas por separado y coloca una por hoja Carta, sin recortarla. |
 | **PDF a imágenes** | Exporta las páginas elegidas como JPG o PNG en una carpeta nueva. |
 | **Reconocer texto** | Añade a un escaneo una capa de texto que puedes buscar y copiar, en español, inglés o ambos. |
 
-La portada reúne las ocho herramientas en una cuadrícula adaptable, con icono, nombre y descripción en cada tarjeta. Los demás botones muestran solo iconos: deja el puntero quieto sobre uno para ver qué hace. Prueba [cambiar el tamaño de hoja](docs/uso.md#cambiar-el-tamaño-de-hoja) o [juntar dos PDF](docs/uso.md#juntar-dos-pdf).
+La portada reúne las herramientas en una cuadrícula adaptable, con icono, nombre y descripción en cada tarjeta. Los demás botones muestran solo iconos: deja el puntero quieto sobre uno para ver qué hace. Prueba [combinar páginas entre dos PDF](docs/uso.md#combinar-páginas-entre-dos-pdf) o [dividir un PDF](docs/uso.md#dividir-un-pdf).
 
 ## Descargar Pliego
 
