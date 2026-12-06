@@ -2,6 +2,8 @@
 
 [← Volver al README](../README.md) · [Guía de uso](uso.md) · [Cómo funciona](arquitectura.md)
 
+Los paquetes enlazados en esta guía son de **Pliego 0.1.6**. Para usar el código de **Pliego 0.1.9** de la rama `main` en Fedora, sigue los pasos de [compilación](#compilar-en-fedora).
+
 ## Windows de 64 bits
 
 Descarga [Pliego-0.1.6-Windows-x64.exe](https://github.com/Yarlan1503/pliego/releases/download/v0.1.6/Pliego-0.1.6-Windows-x64.exe) y ábrelo con doble clic. El archivo incluye los motores PDF y OCR y los idiomas español e inglés. No se instala, no necesita permisos de administrador y no requiere instalar el redistribuible de Visual C++ ni colocar DLL a su lado.
@@ -36,7 +38,7 @@ bash scripts/prepare-fedora-runtime.sh
 bash scripts/package-fedora.sh
 ```
 
-El primer script comprueba el SHA-256 de PDFium, verifica la firma de los RPM que descarga y extrae los motores a `runtime/`. No instala esos RPM en el sistema. El segundo compila Pliego en modo *release*, ejecuta las pruebas junto a los motores y deja el `.tar.gz` y su `.sha256` en `dist/`. Aplica entonces los pasos de arriba para verificar y abrir el paquete. Ambos scripts están pensados para Fedora x86_64; no los trates como un instalador para cualquier distribución.
+El primer script comprueba el SHA-256 de PDFium, verifica la firma de los RPM que descarga y extrae los motores a `runtime/`. No instala esos RPM en el sistema. El segundo compila Pliego en modo *release*, ejecuta las pruebas junto a los motores y deja el `.tar.gz` y su `.sha256` en `dist/`. Aplica entonces los pasos de arriba para verificar y abrir el paquete, usando el nombre de la versión que acabas de compilar. Ambos scripts están pensados para Fedora x86_64; no los trates como un instalador para cualquier distribución.
 
 ## Ejecutar durante el desarrollo en Fedora
 

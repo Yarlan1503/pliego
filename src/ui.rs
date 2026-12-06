@@ -1,4 +1,7 @@
-use crate::engine::{self, PageSpec, Thumb};
+use crate::{
+    compression,
+    engine::{self, Thumb},
+};
 use eframe::egui::{self, Color32, RichText, TextureHandle, Vec2};
 use std::{
     path::{Path, PathBuf},
@@ -9,14 +12,23 @@ use std::{
 mod art;
 #[path = "edition.rs"]
 mod edition;
+#[path = "job_review.rs"]
+mod job_review;
 #[path = "motion.rs"]
 mod motion;
+#[path = "page_reorder.rs"]
+mod page_reorder;
 #[path = "photo_thumbs.rs"]
 mod photo_thumbs;
+#[path = "source_review.rs"]
+mod source_review;
 #[path = "workbench.rs"]
 mod workbench;
 use edition::Edition;
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
 
 const CALIZA: Color32 = Color32::from_rgb(246, 240, 228);
 const PAPEL: Color32 = Color32::from_rgb(255, 252, 245);
@@ -80,33 +92,80 @@ struct Page {
     turns: i32,
     selected: bool,
 }
+type CoverProbe = Result<(usize, Result<Thumb, String>), String>;
+type OcrProgress = Arc<Mutex<Option<(usize, usize)>>>;
+
 enum Event {
-    Preview(Result<(usize, Vec<Thumb>), String>),
+    Preview(Result<(PathBuf, Vec<engine::PagePreview>), String>),
+    Detail(Result<Thumb, String>),
+    MergeCovers(Vec<(PathBuf, CoverProbe)>),
+    SourceDetail(Result<Thumb, String>),
+    Compression(Result<compression::Prepared, String>),
+    CompressionInvalidated,
+    OcrSearch(Result<Vec<usize>, String>),
     Done(Result<SavedCopy, String>),
 }
+struct Detail {
+    index: usize,
+    image: Option<Result<TextureHandle, String>>,
+    zoomed: bool,
+    jump: String,
+}
+
+fn page_texture(ctx: &egui::Context, name: String, t: Thumb) -> Option<TextureHandle> {
+    if t.width == 0
+        || t.height == 0
+        || t.rgba.len() != t.width.checked_mul(t.height)?.checked_mul(4)?
+    {
+        return None;
+    }
+    Some(ctx.load_texture(
+        name,
+        egui::ColorImage::from_rgba_unmultiplied([t.width, t.height], &t.rgba),
+        Default::default(),
+    ))
+}
+
 struct SavedCopy {
     path: PathBuf,
     details: String,
     edition: Arc<Edition>,
 }
+struct MergeCover {
+    count: usize,
+    thumbnail: Result<TextureHandle, String>,
+}
 struct Draft {
     current: Option<Arc<Edition>>,
     removed: Option<(usize, PathBuf)>,
     photos: photo_thumbs::Cache,
+    photo_turns: Vec<i32>,
+    removed_photo_turn: i32,
     files: Vec<PathBuf>,
+    merge_covers: HashMap<PathBuf, Result<MergeCover, String>>,
     pages: Vec<Page>,
-    textures: Vec<TextureHandle>,
+    page_sizes: Vec<[f32; 2]>,
+    textures: Vec<Option<TextureHandle>>,
     focus: Option<usize>,
+    only_marked: bool,
+    jump_page: String,
+    reveal_page: Option<usize>,
     history: Vec<(Vec<Page>, Option<usize>)>,
     format: &'static str,
     dpi: u32,
     lang: &'static str,
     folder_name: String,
+    custom_image_profile: bool,
+    compression_limit: String,
+    compression_level: compression::Level,
+    prepared: Option<Arc<compression::Prepared>>,
+    progress: Option<OcrProgress>,
     receiver: Option<Receiver<Event>>,
     busy: String,
     status: Option<(bool, String)>,
     saved: Option<(SavedCopy, f64)>,
     file_swap: Option<motion::Swap>,
+    file_move_undo: Option<(usize, usize)>,
     page_swap: Option<motion::Swap>,
 }
 #[derive(Default)]
@@ -116,6 +175,12 @@ struct App {
     recent: Option<Tool>,
     tool: Option<Tool>,
     replacement: Option<PathBuf>,
+    page_drag: Option<usize>,
+    file_drag: Option<usize>,
+    detail: Option<Detail>,
+    source_detail: Option<source_review::SourceDetail>,
+    ocr_review: Option<job_review::OcrReview>,
+    reveal_pages: bool,
     logo: Option<TextureHandle>,
 }
 impl Default for Draft {
@@ -124,20 +189,33 @@ impl Default for Draft {
             current: None,
             removed: None,
             photos: Default::default(),
+            photo_turns: vec![],
+            removed_photo_turn: 0,
             files: vec![],
+            merge_covers: Default::default(),
             pages: vec![],
+            page_sizes: vec![],
             textures: vec![],
             focus: None,
+            only_marked: false,
+            jump_page: String::new(),
+            reveal_page: None,
             history: vec![],
             format: "jpg",
             dpi: 150,
             lang: "spa",
             folder_name: String::new(),
+            custom_image_profile: false,
+            compression_limit: String::new(),
+            compression_level: compression::Level::default(),
+            prepared: None,
+            progress: None,
             receiver: None,
             busy: String::new(),
             status: None,
             saved: None,
             file_swap: None,
+            file_move_undo: None,
             page_swap: None,
         }
     }
@@ -147,6 +225,12 @@ impl App {
         if self.draft.receiver.is_some() {
             return;
         }
+        self.detail = None;
+        self.source_detail = None;
+        self.ocr_review = None;
+        self.reveal_pages = false;
+        self.page_drag = None;
+        self.file_drag = None;
         if let Some(previous) = self.tool.take() {
             let draft = std::mem::take(&mut self.draft);
             if !draft.files.is_empty() || draft.saved.is_some() || draft.removed.is_some() {
@@ -177,20 +261,50 @@ impl App {
         label: &str,
         job: impl FnOnce() -> Event + Send + 'static,
     ) {
+        self.draft.status = None;
+        self.start_job(ctx, label, job, |e| Event::Done(Err(e)));
+    }
+
+    fn start_job(
+        &mut self,
+        ctx: &egui::Context,
+        label: &str,
+        job: impl FnOnce() -> Event + Send + 'static,
+        error: impl FnOnce(String) -> Event + Send + 'static,
+    ) {
         let (tx, rx) = mpsc::channel();
         self.draft.receiver = Some(rx);
         self.draft.busy = label.into();
-        self.draft.status = None;
 
         let ctx = ctx.clone();
         thread::spawn(move || {
-            let event =
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).unwrap_or_else(|_| {
-                    Event::Done(Err("La operación se interrumpió inesperadamente.".into()))
-                });
+            let event = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job))
+                .unwrap_or_else(|_| error("La operación se interrumpió inesperadamente.".into()));
             let _ = tx.send(event);
             ctx.request_repaint();
         });
+    }
+
+    fn open_detail(&mut self, ctx: &egui::Context, index: usize) {
+        if self.draft.receiver.is_some() || !self.draft.pages.iter().any(|p| p.index == index) {
+            return;
+        }
+        let Some(path) = self.draft.files.first().cloned() else {
+            return;
+        };
+        let zoomed = self.detail.as_ref().is_some_and(|detail| detail.zoomed);
+        self.detail = Some(Detail {
+            index,
+            image: None,
+            zoomed,
+            jump: String::new(),
+        });
+        self.start_job(
+            ctx,
+            "Cargando vista ampliada…",
+            move || Event::Detail(engine::page_detail(&path, index)),
+            |e| Event::Detail(Err(e)),
+        );
     }
     fn poll(&mut self, ctx: &egui::Context) {
         let event = self
@@ -207,28 +321,23 @@ impl App {
         if let Some(event) = event {
             self.draft.receiver = None;
             self.draft.busy.clear();
+            self.draft.progress = None;
             match event {
-                Event::Preview(Ok((count, thumbs))) => {
-                    self.draft.textures = thumbs
+                Event::Preview(Ok((path, previews))) => {
+                    self.use_source(path);
+                    let count = previews.len();
+                    self.reveal_pages = count > 0;
+                    (self.draft.page_sizes, self.draft.textures) = previews
                         .into_iter()
                         .enumerate()
-                        .filter_map(|(i, t)| {
-                            if t.width == 0
-                                || t.height == 0
-                                || t.rgba.len() != t.width.checked_mul(t.height)?.checked_mul(4)?
-                            {
-                                return None;
-                            }
-                            Some(ctx.load_texture(
-                                format!("page-{i}"),
-                                egui::ColorImage::from_rgba_unmultiplied(
-                                    [t.width, t.height],
-                                    &t.rgba,
-                                ),
-                                Default::default(),
-                            ))
+                        .map(|(i, p)| {
+                            (
+                                p.size,
+                                p.thumb
+                                    .and_then(|t| page_texture(ctx, format!("page-{i}"), t)),
+                            )
                         })
-                        .collect();
+                        .unzip();
                     self.draft.current = None;
                     let all = self.tool == Some(Tool::Images);
                     self.draft.pages = (0..count)
@@ -243,8 +352,8 @@ impl App {
                         true,
                         format!(
                             "{count} páginas cargadas.{}",
-                            if count > 96 {
-                                " Las primeras 96 tienen miniatura; todas se pueden seleccionar."
+                            if count > engine::THUMB_LIMIT {
+                                " Las primeras 96 tienen miniatura; todas se pueden ampliar."
                             } else {
                                 ""
                             }
@@ -252,9 +361,55 @@ impl App {
                     ));
                 }
                 Event::Preview(Err(e)) => {
-                    self.draft.files.clear();
+                    let preserved = if self.draft.files.is_empty() {
+                        ""
+                    } else {
+                        " Tu borrador sigue disponible."
+                    };
+                    self.draft.status =
+                        Some((false, format!("No se pudo abrir el PDF: {e}.{preserved}")));
+                }
+                Event::Detail(result) => {
+                    if let Some(detail) = &mut self.detail {
+                        detail.image = Some(result.and_then(|t| {
+                            page_texture(ctx, format!("detail-{}", detail.index), t)
+                                .ok_or_else(|| "No se pudo mostrar la vista ampliada.".into())
+                        }));
+                    }
+                }
+                Event::MergeCovers(results) => {
+                    for (path, result) in results {
+                        let cover = result.map(|(count, thumb)| MergeCover {
+                            count,
+                            thumbnail: thumb.and_then(|t| {
+                                page_texture(ctx, "cover".into(), t)
+                                    .ok_or_else(|| "Miniatura no disponible".into())
+                            }),
+                        });
+                        self.draft.merge_covers.insert(path, cover);
+                    }
                     self.draft.current = None;
-                    self.draft.status = Some((false, format!("No se pudo abrir el PDF: {e}")));
+                }
+                Event::SourceDetail(result) => {
+                    if let Some(detail) = &mut self.source_detail {
+                        detail.image = Some(result.and_then(|t| {
+                            page_texture(ctx, "source-detail".into(), t)
+                                .ok_or_else(|| "Vista ampliada no disponible".into())
+                        }));
+                    }
+                }
+                Event::Compression(result) => match result {
+                    Ok(candidate) => {
+                        self.draft.prepared = Some(Arc::new(candidate));
+                        self.draft.current = None;
+                    }
+                    Err(error) => self.draft.status = Some((false, error)),
+                },
+                Event::CompressionInvalidated => self.invalidate_compression(),
+                Event::OcrSearch(result) => {
+                    if let Some(review) = &mut self.ocr_review {
+                        review.result = Some(result);
+                    }
                 }
                 Event::Done(result) => match result {
                     Ok(copy) => self.draft.saved = Some((copy, ctx.input(|i| i.time))),
@@ -279,11 +434,28 @@ impl App {
             if let Some(paths) = dialog.pick_files() {
                 if tool == Tool::Photos {
                     self.draft.photos.invalidate(&paths);
+                    self.draft
+                        .photo_turns
+                        .resize(self.draft.files.len() + paths.len(), 0);
+                }
+                let mut inspect = Vec::new();
+                if tool == Tool::Merge {
+                    for path in &paths {
+                        if !inspect.contains(path) {
+                            inspect.push(path.clone());
+                            self.draft.merge_covers.remove(path);
+                        }
+                    }
                 }
                 self.draft.files.extend(paths);
                 self.draft.file_swap = None;
+                self.draft.file_move_undo = None;
+                self.file_drag = None;
                 self.draft.status = None;
                 self.draft.current = None;
+                if !inspect.is_empty() {
+                    self.read_merge_covers(ctx, inspect);
+                }
             }
         } else if let Some(path) = dialog.pick_file() {
             if !self.draft.files.is_empty() {
@@ -294,25 +466,39 @@ impl App {
         }
     }
     fn replace_source(&mut self, ctx: &egui::Context, tool: Tool, path: PathBuf) {
+        if tool.previews() {
+            self.spawn(ctx, "Preparando páginas y miniaturas…", move || {
+                Event::Preview(engine::inspect(&path).map(|previews| (path, previews)))
+            });
+        } else {
+            self.use_source(path);
+        }
+    }
+    fn use_source(&mut self, path: PathBuf) {
         self.draft.folder_name = format!(
             "{}-imagenes",
             path.file_stem()
                 .and_then(|s| s.to_str())
                 .unwrap_or("documento")
         );
-        self.draft.files = vec![path.clone()];
+        self.draft.files = vec![path];
         self.draft.pages.clear();
         self.draft.page_swap = None;
+        self.page_drag = None;
+        self.detail = None;
+        self.source_detail = None;
+        self.ocr_review = None;
+        self.reveal_pages = false;
+        self.draft.page_sizes.clear();
         self.draft.textures.clear();
         self.draft.history.clear();
         self.draft.focus = None;
+        self.draft.only_marked = false;
+        self.draft.jump_page.clear();
+        self.draft.reveal_page = None;
+        self.draft.prepared = None;
         self.draft.status = None;
         self.draft.current = None;
-        if tool.previews() {
-            self.spawn(ctx, "Preparando páginas y miniaturas…", move || {
-                Event::Preview(engine::inspect(&path))
-            });
-        }
     }
     fn snapshot(&mut self) {
         self.draft
@@ -346,28 +532,24 @@ impl App {
         {
             return;
         }
-        let files = self.draft.files.clone();
+        if tool == Tool::Compress {
+            self.run_compression(ctx);
+            return;
+        }
+        if tool == Tool::Merge && !self.merge_ready() {
+            return;
+        }
+        let edition = self.edition(tool);
+        let files = edition.files().to_vec();
         let first = files[0].clone();
-        let specs: Vec<PageSpec> = self
-            .draft
-            .pages
-            .iter()
-            .filter(|p| tool == Tool::Organize || p.selected)
-            .map(|p| PageSpec {
-                index: p.index,
-                turns: p.turns,
-            })
-            .collect();
+        let specs = edition.page_specs();
         if tool.previews() && specs.is_empty() {
             self.draft.status = Some((false, "Selecciona al menos una página.".into()));
             return;
         }
         let dir = first.parent().unwrap_or(Path::new("."));
-        let format = self.draft.format.to_string();
-        let dpi = self.draft.dpi;
         let lang = self.draft.lang.to_string();
-        let target = if tool == Tool::Images {
-            let name = self.draft.folder_name.trim();
+        let target = if let Some((_, _, name)) = edition.output_images() {
             if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\']) {
                 self.draft.status = Some((
                     false,
@@ -396,7 +578,9 @@ impl App {
             };
             path
         };
-        let edition = self.edition(tool);
+        let progress = (tool == Tool::Ocr).then(|| Arc::new(Mutex::new(None)));
+        self.draft.progress = progress.clone();
+        let request_repaint = ctx.clone();
         self.spawn(
             ctx,
             if tool == Tool::Ocr {
@@ -407,11 +591,16 @@ impl App {
             move || {
                 let result: Result<String, String> = (|| match tool {
                     Tool::Merge => {
-                        crate::save::pdf_copy(&files, &target, |p| engine::merge(&files, p))?;
+                        let counts = edition.merge_counts().ok_or("Falta comprobar los PDFs.")?;
+                        crate::save::pdf_copy(&files, &target, |p| {
+                            engine::merge(&files, counts, p)
+                        })?;
                         Ok(String::new())
                     }
                     Tool::Photos => {
-                        crate::save::pdf_copy(&files, &target, |p| engine::photos(&files, p))?;
+                        crate::save::pdf_copy(&files, &target, |p| {
+                            engine::photos_with_turns(&files, edition.photo_turns(), p)
+                        })?;
                         Ok(String::new())
                     }
                     Tool::Organize | Tool::Extract => {
@@ -421,40 +610,28 @@ impl App {
                         Ok(String::new())
                     }
                     Tool::Compress => {
-                        let (before, after) = crate::save::pdf_copy(&files, &target, |p| {
-                            engine::compress(&first, p)
-                        })?;
-                        let warning = if after >= before {
-                            " No se redujo el tamaño; se guardó una copia sin cambios."
-                        } else {
-                            ""
-                        };
-                        Ok(format!(
-                            "Antes: {} · Después: {}.{warning}",
-                            workbench::readable_size(before),
-                            workbench::readable_size(after)
-                        ))
+                        unreachable!("compresión tiene preparación y publicación separadas")
                     }
                     Tool::Images => {
+                        let (format, dpi, _) = edition.output_images().expect("perfil de imagen");
                         let indexes: Vec<usize> = specs.iter().map(|p| p.index).collect();
                         let paths = crate::save::folder(&target, |p| {
-                            engine::export_images(&first, &indexes, p, &format, dpi)
+                            engine::export_images(&first, &indexes, p, format, dpi)
                         })?;
                         Ok(format!("Se exportaron {} imágenes.", paths.len()))
                     }
                     Tool::Ocr => {
-                        let crate::ocr::Report { processed, total } =
-                            crate::save::pdf_copy(&files, &target, |p| {
-                                crate::ocr::run(&first, p, &lang)
-                            })?;
-                        let note = if processed < total {
-                            "; las otras ya tenían texto"
-                        } else {
-                            ""
-                        };
-                        Ok(format!(
-                            "Se procesaron {processed} de {total} páginas{note}."
-                        ))
+                        let report = crate::save::pdf_copy(&files, &target, |p| {
+                            crate::ocr::run_with_progress(&first, p, &lang, |page, total| {
+                                if let Some(progress) = &progress
+                                    && let Ok(mut value) = progress.lock()
+                                {
+                                    *value = Some((page, total));
+                                }
+                                request_repaint.request_repaint();
+                            })
+                        })?;
+                        Ok(job_review::ocr_summary(report))
                     }
                 })();
                 Event::Done(result.map(|details| SavedCopy {
@@ -562,6 +739,7 @@ impl App {
             && self.draft.receiver.is_none()
             && !matches!(self.draft.status, Some((false, _)));
         let mut open = false;
+        let mut verify = false;
         egui::Frame::new()
             .fill(art::blend(PAPEL, AGUA, t))
             .corner_radius(7)
@@ -580,6 +758,14 @@ impl App {
                             "Abrir copia"
                         })
                         .clicked();
+                    if tool == Tool::Ocr {
+                        verify = ui
+                            .add_enabled(
+                                self.draft.receiver.is_none(),
+                                egui::Button::new("Probar búsqueda"),
+                            )
+                            .clicked();
+                    }
                 });
                 ui.label(&copy.edition.summary);
                 ui.add(
@@ -596,6 +782,9 @@ impl App {
                 false,
                 format!("La copia está guardada, pero no se pudo abrir: {e}"),
             ));
+        }
+        if verify {
+            self.open_ocr_review(copy.path.clone());
         }
     }
 }
@@ -639,6 +828,8 @@ impl eframe::App for App {
                     self.work(ui, ctx);
                 }
             });
+        self.source_detail_modal(ctx);
+        self.ocr_review_modal(ctx);
     }
 }
 pub fn launch() -> eframe::Result {
@@ -711,6 +902,44 @@ fn windows_graphics() -> eframe::egui_wgpu::WgpuConfiguration {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalid_replacement_keeps_the_page_draft() {
+        let ctx = egui::Context::default();
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("origen.pdf");
+        let invalid = dir.path().join("no-es-pdf.pdf");
+        std::fs::write(&invalid, b"archivo inv\xc3\xa1lido").unwrap();
+        for tool in [Tool::Organize, Tool::Extract, Tool::Images] {
+            let mut app = App {
+                tool: Some(tool),
+                ..App::default()
+            };
+            app.draft.files.push(original.clone());
+            app.draft.folder_name = "borrador".into();
+            app.draft.pages.push(Page {
+                index: 0,
+                turns: 1,
+                selected: true,
+            });
+            app.draft.focus = Some(0);
+            app.snapshot();
+            let before = app.edition(tool);
+            app.replace_source(&ctx, tool, invalid.clone());
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            while app.draft.receiver.is_some() {
+                assert!(std::time::Instant::now() < deadline);
+                app.poll(&ctx);
+                std::thread::yield_now();
+            }
+            assert!(matches!(app.draft.status, Some((false, _))));
+            assert_eq!(app.draft.files, std::slice::from_ref(&original));
+            assert!(Arc::ptr_eq(&before, &app.edition(tool)));
+            assert_eq!(app.draft.focus, Some(0));
+            assert_eq!(app.draft.history.len(), 1);
+            assert_eq!(app.draft.folder_name, "borrador");
+        }
+    }
 
     #[test]
     fn selection_reverts_to_saved_recipe_after_collision_and_session_switch() {
@@ -812,7 +1041,7 @@ mod tests {
         assert_eq!(app.draft.folder_name, "láminas");
     }
     #[test]
-    fn rotate_button_animates_the_actual_preview() {
+    fn rotate_button_animates_the_preview_and_its_card() {
         fn text_pos(shape: &egui::Shape, label: &str) -> Option<egui::Pos2> {
             match shape {
                 egui::Shape::Text(t) if t.galley.text() == label => {
@@ -830,6 +1059,21 @@ mod tests {
                 egui::Shape::Vec(items) => items.iter().find_map(|s| image_bounds(s, id)),
                 _ => None,
             }
+        }
+        fn card_bounds(frame: &egui::FullOutput) -> Vec2 {
+            frame
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Rect(r)
+                        if r.stroke.color == CENOTE
+                            && r.corner_radius == egui::CornerRadius::same(8) =>
+                    {
+                        Some(r.rect.size())
+                    }
+                    _ => None,
+                })
+                .expect("marco de la hoja activa")
         }
         let ctx = egui::Context::default();
         let mut app = App {
@@ -852,7 +1096,7 @@ mod tests {
             Default::default(),
         );
         let id = texture.id();
-        app.draft.textures.push(texture);
+        app.draft.textures.push(Some(texture));
         let mut frame = |time, events| {
             ctx.run(
                 egui::RawInput {
@@ -874,14 +1118,16 @@ mod tests {
         let rotate = before
             .shapes
             .iter()
-            .find_map(|s| text_pos(&s.shape, "Girar 90°"))
+            .find_map(|s| text_pos(&s.shape, "Girar a la derecha"))
             .unwrap();
         let size = before
             .shapes
             .iter()
             .find_map(|s| image_bounds(&s.shape, id))
             .unwrap();
-        assert!(size.x > size.y);
+        assert!(size.x >= 160.0 && size.x > size.y);
+        let start_card = card_bounds(&before);
+        assert!(start_card.x > start_card.y);
         let button_event = |pressed| egui::Event::PointerButton {
             pos: rotate,
             button: egui::PointerButton::Primary,
@@ -899,6 +1145,8 @@ mod tests {
             .find_map(|s| image_bounds(&s.shape, id))
             .unwrap();
         assert!(size.x > size.y, "no debe saltar al ángulo final");
+        let middle = card_bounds(&frame(0.28, vec![]));
+        assert!(middle.y > start_card.y);
         let after = frame(0.9, vec![]);
         let size = after
             .shapes
@@ -906,6 +1154,8 @@ mod tests {
             .find_map(|s| image_bounds(&s.shape, id))
             .unwrap();
         assert!(size.y > size.x);
+        let end_card = card_bounds(&after);
+        assert!(end_card.y > end_card.x);
         assert_eq!(app.draft.pages[0].turns, 1);
         assert_eq!(app.draft.history.len(), 1);
     }

@@ -369,11 +369,24 @@ impl OcrSession {
 pub struct Report {
     pub processed: usize,
     pub total: usize,
+    /// 1-based pages where existing text was detected and OCR was skipped.
+    pub omitted: Vec<usize>,
 }
 
 /// Add an invisible searchable text layer and report processed and total pages.
 /// Existing text pages, including pages mixing text and images, are skipped.
+#[cfg(test)]
 pub fn run(input: &Path, out: &Path, language: &str) -> Result<Report, String> {
+    run_with_progress(input, out, language, |_, _| {})
+}
+
+/// Announce each page before inspecting it: (1-based page index, total pages).
+pub fn run_with_progress(
+    input: &Path,
+    out: &Path,
+    language: &str,
+    mut progress: impl FnMut(usize, usize),
+) -> Result<Report, String> {
     if !matches!(language, "spa" | "eng" | "spa+eng") {
         return Err("Idioma OCR no admitido".into());
     }
@@ -395,7 +408,8 @@ pub fn run(input: &Path, out: &Path, language: &str) -> Result<Report, String> {
         }
     }
     let mut doc = Document::load(&input_path).map_err(|e| err("No se pudo abrir el PDF", e))?;
-    if doc.is_encrypted() || doc.trailer.get(b"Encrypt").is_ok() {
+    // A PDF opened with an empty password can already have lost /Encrypt.
+    if doc.was_encrypted() || doc.trailer.has(b"Encrypt") {
         return Err("OCR no admite PDF cifrados".into());
     }
     // Reject signature dictionaries and signature fields, including empty fields.
@@ -420,8 +434,11 @@ pub fn run(input: &Path, out: &Path, language: &str) -> Result<Report, String> {
         return Err("Cantidad de páginas inconsistente".into());
     }
     let mut count = 0;
+    let mut omitted = Vec::new();
+    let total = pages.len();
     let mut session = None;
     for (i, &page_id) in pages.values().enumerate() {
+        progress(i + 1, total);
         let page = pdf
             .pages()
             .get(i.try_into().map_err(|_| "Demasiadas páginas")?)
@@ -431,6 +448,7 @@ pub fn run(input: &Path, out: &Path, language: &str) -> Result<Report, String> {
             .map_err(|e| err("No se pudo comprobar el texto existente", e))?
             .all();
         if text.chars().any(|c| !c.is_whitespace() && !c.is_control()) {
+            omitted.push(i + 1);
             continue;
         }
         let (w, h) = geometry(&doc, page_id).map_err(|e| format!("Página {}: {e}", i + 1))?;
@@ -461,8 +479,32 @@ pub fn run(input: &Path, out: &Path, language: &str) -> Result<Report, String> {
     }
     Ok(Report {
         processed: count,
-        total: pages.len(),
+        total,
+        omitted,
     })
+}
+
+/// Search the saved PDF's local searchable text. Results are 1-based.
+pub fn search_saved(path: &Path, query: &str) -> Result<Vec<usize>, String> {
+    let needle = query.trim().to_lowercase();
+    if needle.is_empty() {
+        return Ok(Vec::new());
+    }
+    let pdfium = crate::engine::pdfium()?;
+    let pdf = pdfium
+        .load_pdf_from_file(path, None)
+        .map_err(|e| err("PDFium no pudo abrir el PDF guardado", e))?;
+    let mut matches = Vec::new();
+    for (index, page) in pdf.pages().iter().enumerate() {
+        let text = page
+            .text()
+            .map_err(|e| err("No se pudo leer el texto del PDF guardado", e))?
+            .all();
+        if text.to_lowercase().contains(&needle) {
+            matches.push(index + 1);
+        }
+    }
+    Ok(matches)
 }
 
 #[cfg(test)]
@@ -490,6 +532,89 @@ mod tests {
             .unwrap()
             .set("CropBox", vec![0.into(), 0.into(), 400.into(), 612.into()]);
         assert!(geometry(&doc, page).unwrap_err().contains("recortadas"));
+    }
+
+    #[test]
+    fn empty_search_does_not_open_a_pdf() {
+        assert_eq!(search_saved(Path::new("missing.pdf"), " \t\n").unwrap(), []);
+    }
+
+    #[test]
+    #[ignore = "requires PDFium; run with the bundled runtime"]
+    fn local_search_is_case_insensitive_and_returns_one_based_pages() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("search.pdf");
+        let mut doc = Document::with_version("1.5");
+        let tree = doc.new_object_id();
+        let font = doc.add_object(lopdf::dictionary! {
+            "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica"
+        });
+        let mut kids = Vec::new();
+        for label in ["Primera", "Texto Local"] {
+            let content = doc.add_object(Stream::new(
+                Dictionary::new(),
+                format!("BT /F1 18 Tf 20 40 Td ({label}) Tj ET").into_bytes(),
+            ));
+            let page = doc.add_object(lopdf::dictionary! {
+                "Type" => "Page", "Parent" => tree,
+                "MediaBox" => vec![0.into(), 0.into(), 320.into(), 160.into()],
+                "Resources" => lopdf::dictionary! {"Font" => lopdf::dictionary! {"F1" => font}},
+                "Contents" => content,
+            });
+            kids.push(Object::Reference(page));
+        }
+        doc.objects.insert(
+            tree,
+            Object::Dictionary(lopdf::dictionary! {
+                "Type" => "Pages", "Count" => kids.len() as i64, "Kids" => kids
+            }),
+        );
+        let catalog = doc.add_object(lopdf::dictionary! {"Type" => "Catalog", "Pages" => tree});
+        doc.trailer.set("Root", catalog);
+        doc.save(&path).unwrap();
+
+        assert_eq!(search_saved(&path, "tEXtO lOcAl").unwrap(), [2]);
+        assert_eq!(search_saved(&path, "primera").unwrap(), [1]);
+    }
+
+    #[test]
+    #[ignore = "requires PDFium and Tesseract; run with the bundled runtime"]
+    fn progress_and_omissions_cover_existing_and_mixed_text_pages() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("ocr-mixto.pdf");
+        let output = dir.path().join("ocr-buscable.pdf");
+        fs::write(&input, include_bytes!("../tests/fixtures/ocr-mixto.pdf")).unwrap();
+        let mut progress = Vec::new();
+        let report = run_with_progress(&input, &output, "spa", |page, total| {
+            progress.push((page, total));
+        })
+        .unwrap();
+        assert_eq!((report.processed, report.total), (1, 3));
+        assert_eq!(report.omitted, [1, 3]);
+        assert_eq!(progress, [(1, 3), (2, 3), (3, 3)]);
+        assert_eq!(search_saved(&output, "4729").unwrap(), [2]);
+        assert_eq!(search_saved(&output, "NO EXISTE").unwrap(), []);
+    }
+
+    #[test]
+    #[ignore = "requires PDFium; run with the bundled runtime"]
+    fn progress_announces_the_page_before_its_geometry_can_fail() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("ocr-rotado.pdf");
+        let output = dir.path().join("copia.pdf");
+        let mut doc =
+            Document::load_mem(include_bytes!("../tests/fixtures/ocr-mixto.pdf")).unwrap();
+        let second = doc.get_pages()[&2];
+        doc.get_dictionary_mut(second).unwrap().set("Rotate", 90);
+        doc.save(&input).unwrap();
+        let mut progress = Vec::new();
+        let err = run_with_progress(&input, &output, "spa", |page, total| {
+            progress.push((page, total));
+        })
+        .unwrap_err();
+        assert!(err.contains("Página 2") && err.contains("giradas"), "{err}");
+        assert_eq!(progress, [(1, 3), (2, 3)]);
+        assert!(!output.exists());
     }
 
     #[test]

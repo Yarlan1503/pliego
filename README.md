@@ -26,17 +26,19 @@ Un comprobante y su anexo tienen que viajar juntos. Un escaneo llegó de cabeza.
 
 | Necesitas… | Pliego hace… |
 | :--- | :--- |
-| **Unir PDFs** | Junta los archivos en el orden de la lista. Al subir o bajar uno, ves cómo cambia de sitio. |
-| **Comprimir PDF** | Busca reducir el peso sin degradar las imágenes. Si no hay ahorro, te lo dice. |
-| **Organizar páginas** | Mueve, gira o quita hojas en una vista de miniaturas. Puedes deshacer cambios antes de guardar. |
+| **Unir PDFs** | Junta los archivos en el orden de la lista. Arrástralos o usa los botones y revisa el rango de salida de cada uno. |
+| **Comprimir PDF** | Compara cuánto pesa cada copia antes de guardar: Sin pérdida, Equilibrada y Máxima. Los dos últimos niveles pueden reducir el detalle de las imágenes. |
+| **Organizar páginas** | Arrastra, gira o quita hojas en una vista de miniaturas. Puedes deshacer cambios antes de guardar. |
 | **Extraer páginas** | Guarda en otro PDF solo las páginas que marcaste, en el orden de origen. |
-| **Fotos a PDF** | Muestra las miniaturas en orden y coloca una foto JPG o PNG por hoja Carta, sin recortarla. |
+| **Fotos a PDF** | Ordena las fotos arrastrándolas, gíralas por separado y coloca una por hoja Carta, sin recortarla. |
 | **PDF a imágenes** | Exporta las páginas elegidas como JPG o PNG en una carpeta nueva. |
 | **Reconocer texto** | Añade a un escaneo una capa de texto que puedes buscar y copiar, en español, inglés o ambos. |
 
 Si ya lo tienes abierto, prueba [juntar dos PDF](docs/uso.md#juntar-dos-pdf). La guía recorre la tarea desde **Añadir PDFs** hasta abrir la copia.
 
 ## Descargar Pliego
+
+La rama `main` contiene el código de **Pliego 0.1.9**. Los paquetes listos para descargar enlazados abajo son de **Pliego 0.1.6**.
 
 - **Windows de 64 bits:** [descarga el `.exe`](https://github.com/Yarlan1503/pliego/releases/download/v0.1.6/Pliego-0.1.6-Windows-x64.exe) y ábrelo con doble clic. No necesitas instalar nada.
 - **Fedora 45, x86_64:** [descarga y extrae el paquete](https://github.com/Yarlan1503/pliego/releases/download/v0.1.6/Pliego-0.1.6-Fedora-x86_64.tar.gz). Abre **Pliego** sin separar `runtime/` del ejecutable.

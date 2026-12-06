@@ -46,7 +46,8 @@ sequenceDiagram
 | [`src/main.rs`](../src/main.rs) | Punto de entrada; inicia la ventana o comprueba la versión y los motores. |
 | [`src/ui.rs`](../src/ui.rs) y [`src/workbench.rs`](../src/workbench.rs) | Portada, estado de los documentos, selección y diálogo de guardado. Una sola tarea PDF se ejecuta a la vez desde la interfaz. |
 | [`src/art.rs`](../src/art.rs) y [`src/motion.rs`](../src/motion.rs) | Primera luz: iconos vectoriales, animaciones de entrada y guardado, y desplazamiento entre posiciones. |
-| [`src/engine.rs`](../src/engine.rs) | Abre y renderiza PDF con PDFium; copia, reordena y gira páginas sin volverlas imágenes. Las fotos se componen mediante `image` y PDFium. Usa `lopdf` para inspección estructural y compresión sin pérdida. |
+| [`src/engine.rs`](../src/engine.rs) | Abre y renderiza PDF con PDFium; copia, reordena y gira páginas sin volverlas imágenes. Las fotos se componen mediante `image` y PDFium. Usa `lopdf` para inspección estructural. |
+| [`src/compression.rs`](../src/compression.rs) | Prepara y mide candidatos sin tocar el original. Los niveles con pérdida solo recomprimen imágenes compatibles; la publicación reutiliza los bytes medidos. |
 | [`src/ocr.rs`](../src/ocr.rs) | Renderiza páginas sin texto para Tesseract y reintegra la capa invisible. Conserva la página original como contenido visual de la copia. |
 | [`src/save.rs`](../src/save.rs) | Separa temporales y rutas públicas; protege contra sobrescritura. |
 | [`src/tests.rs`](../src/tests.rs) | Pruebas de las operaciones con motores reales, conservación de originales y comparación de la capa OCR con la página visible. |

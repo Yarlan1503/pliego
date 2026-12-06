@@ -11,6 +11,11 @@ pub struct Thumb {
     pub height: usize,
     pub rgba: Vec<u8>,
 }
+pub struct PagePreview {
+    pub size: [f32; 2],
+    pub thumb: Option<Thumb>,
+}
+pub const THUMB_LIMIT: usize = 96;
 #[derive(Clone, Debug)]
 pub struct PageSpec {
     pub index: usize,
@@ -152,8 +157,8 @@ fn check_editable(path: &Path) -> Result<(), String> {
     check_editable_doc(&doc, path)
 }
 
-fn check_editable_doc(doc: &lopdf::Document, path: &Path) -> Result<(), String> {
-    if doc.is_encrypted() {
+pub(crate) fn check_editable_doc(doc: &lopdf::Document, path: &Path) -> Result<(), String> {
+    if doc.is_encrypted() || doc.was_encrypted() {
         return Err("No se pueden editar PDF cifrados o protegidos.".into());
     }
     for obj in doc.objects.values() {
@@ -196,12 +201,12 @@ fn rotation(turns: i32) -> PdfPageRenderRotation {
         _ => PdfPageRenderRotation::Degrees270,
     }
 }
-fn dimensions(page: &PdfPage<'_>, dpi: u32) -> Result<(u32, u32), String> {
+pub fn raster_dimensions(width: f32, height: f32, dpi: u32) -> Result<(u32, u32), String> {
     if !(1..=1200).contains(&dpi) {
         return Err("La resolución debe estar entre 1 y 1200 ppp.".into());
     }
-    let w = (page.width().value as f64 * dpi as f64 / 72.0).ceil();
-    let h = (page.height().value as f64 * dpi as f64 / 72.0).ceil();
+    let w = (width as f64 * dpi as f64 / 72.0).ceil();
+    let h = (height as f64 * dpi as f64 / 72.0).ceil();
     if !w.is_finite()
         || !h.is_finite()
         || w < 1.0
@@ -215,43 +220,97 @@ fn dimensions(page: &PdfPage<'_>, dpi: u32) -> Result<(u32, u32), String> {
     Ok((w as u32, h as u32))
 }
 
-pub fn inspect(path: &Path) -> Result<(usize, Vec<Thumb>), String> {
+pub fn inspect(path: &Path) -> Result<Vec<PagePreview>, String> {
     let p = pdfium()?;
     let doc = open_pdf(&p, path)?;
-    let count = doc.pages().len() as usize;
-    let mut thumbs = Vec::new();
-    for i in 0..count.min(96) {
-        let page = doc
-            .pages()
-            .get(i as i32)
-            .map_err(|e| format!("No se pudo abrir la página {}: {e}", i + 1))?;
-        let w = page.width().value as f64;
-        let h = page.height().value as f64;
-        if !w.is_finite() || !h.is_finite() || w <= 0.0 || h <= 0.0 {
-            return Err(format!("La página {} tiene dimensiones inválidas.", i + 1));
-        }
-        let width = (180.0_f64 * (w / w.max(h))).round().max(1.0) as i32;
-        let image = page
-            .render_with_config(
-                &PdfRenderConfig::new()
-                    .set_target_width(width)
-                    .set_maximum_height(180),
-            )
-            .and_then(|b| b.as_image())
-            .map_err(|e| format!("No se pudo crear la miniatura de la página {}: {e}", i + 1))?
-            .to_rgba8();
-        thumbs.push(Thumb {
-            width: image.width() as usize,
-            height: image.height() as usize,
-            rgba: image.into_raw(),
+    let pages = doc.pages();
+    let count = pages.len() as usize;
+    let mut previews = Vec::with_capacity(count);
+    for i in 0..count {
+        previews.push(if i < THUMB_LIMIT {
+            let page = pages
+                .get(i as i32)
+                .map_err(|e| format!("No se pudo abrir la página {}: {e}", i + 1))?;
+            let size = preview_size(page.width().value, page.height().value, i)?;
+            PagePreview {
+                size,
+                thumb: Some(render_preview(&page, i, size, 256)?),
+            }
+        } else {
+            let rect = pages
+                .page_size(i as i32)
+                .map_err(|e| format!("No se pudo medir la página {}: {e}", i + 1))?;
+            let size = preview_size(rect.width().value, rect.height().value, i)?;
+            PagePreview { size, thumb: None }
         });
     }
-    Ok((count, thumbs))
+    Ok(previews)
 }
 
-pub fn merge(inputs: &[PathBuf], out: &Path) -> Result<(), String> {
+fn preview_size(w: f32, h: f32, index: usize) -> Result<[f32; 2], String> {
+    if !w.is_finite() || !h.is_finite() || w <= 0.0_f32 || h <= 0.0_f32 {
+        return Err(format!(
+            "La página {} tiene dimensiones inválidas.",
+            index + 1
+        ));
+    }
+    Ok([w, h])
+}
+
+fn render_preview(
+    page: &PdfPage<'_>,
+    index: usize,
+    [w, h]: [f32; 2],
+    side: i32,
+) -> Result<Thumb, String> {
+    let pixels = |length: f32| (side as f32 * (length / w.max(h))).round().max(1.0) as i32;
+    let image = page
+        .render_with_config(&PdfRenderConfig::new().set_fixed_size(pixels(w), pixels(h)))
+        .and_then(|b| b.as_image())
+        .map_err(|e| format!("No se pudo previsualizar la página {}: {e}", index + 1))?
+        .to_rgba8();
+    Ok(Thumb {
+        width: image.width() as usize,
+        height: image.height() as usize,
+        rgba: image.into_raw(),
+    })
+}
+
+pub fn inspect_cover(path: &Path) -> Result<(usize, Result<Thumb, String>), String> {
+    let p = pdfium()?;
+    let doc = open_pdf(&p, path)?;
+    let pages = doc.pages();
+    let count = pages.len() as usize;
+    if count == 0 {
+        return Err("El PDF no contiene páginas.".into());
+    }
+    let cover = (|| {
+        let page = pages
+            .get(0)
+            .map_err(|e| format!("No se pudo abrir la primera página: {e}"))?;
+        let size = preview_size(page.width().value, page.height().value, 0)?;
+        render_preview(&page, 0, size, 256)
+    })();
+    Ok((count, cover))
+}
+
+pub fn page_detail(path: &Path, index: usize) -> Result<Thumb, String> {
+    let p = pdfium()?;
+    let doc = open_pdf(&p, path)?;
+    let page = doc
+        .pages()
+        .get(index as i32)
+        .map_err(|e| format!("No se pudo abrir la página {}: {e}", index + 1))?;
+    let size = preview_size(page.width().value, page.height().value, index)?;
+    render_preview(&page, index, size, 1600)
+}
+
+pub fn merge(inputs: &[PathBuf], expected_counts: &[usize], out: &Path) -> Result<(), String> {
     if inputs.is_empty() {
         return Err("Seleccione al menos un PDF para unir.".into());
+    }
+    if inputs.len() != expected_counts.len() {
+        return Err("No se conoce el número de páginas de todos los PDFs.".into());
     }
     for path in inputs {
         distinct(path, out)?;
@@ -261,10 +320,17 @@ pub fn merge(inputs: &[PathBuf], out: &Path) -> Result<(), String> {
     let mut result = p
         .create_new_pdf()
         .map_err(|e| format!("No se pudo crear el PDF: {e}"))?;
-    for path in inputs {
+    for (path, &expected) in inputs.iter().zip(expected_counts) {
         let source = open_pdf(&p, path)?;
-        if source.pages().is_empty() {
-            return Err(format!("El PDF {} no contiene páginas.", path.display()));
+        let actual = source.pages().len() as usize;
+        if actual == 0 || actual != expected {
+            let name = path
+                .file_name()
+                .unwrap_or(path.as_os_str())
+                .to_string_lossy();
+            return Err(format!(
+                "Cambió el número de páginas de «{name}»: de {expected} a {actual}. Quítalo y vuelve a añadirlo para revisar los rangos."
+            ));
         }
         result
             .pages_mut()
@@ -321,32 +387,6 @@ pub fn arrange(input: &Path, pages: &[PageSpec], out: &Path) -> Result<(), Strin
     write_pdf(&result, out).map_err(|e| format!("No se pudo guardar el PDF organizado: {e}"))
 }
 
-pub fn compress(input: &Path, out: &Path) -> Result<(u64, u64), String> {
-    distinct(input, out)?;
-    let original = fs::metadata(input)
-        .map_err(|e| format!("No se pudo leer el archivo: {e}"))?
-        .len();
-    let mut doc =
-        lopdf::Document::load(input).map_err(|e| format!("No se pudo abrir el PDF: {e}"))?;
-    // Preserve signed, encrypted, and interactive documents byte-for-byte.
-    if check_editable_doc(&doc, input).is_err() {
-        fs::copy(input, out).map_err(|e| format!("No se pudo copiar el PDF sin cambios: {e}"))?;
-        return Ok((original, original));
-    }
-    doc.compress();
-    doc.save(out)
-        .map_err(|e| format!("No se pudo guardar el PDF comprimido: {e}"))?;
-    let compressed = fs::metadata(out)
-        .map_err(|e| format!("No se pudo medir el resultado: {e}"))?
-        .len();
-    if compressed >= original {
-        fs::copy(input, out).map_err(|e| format!("No se pudo conservar el PDF original: {e}"))?;
-        Ok((original, original))
-    } else {
-        Ok((original, compressed))
-    }
-}
-
 fn flatten_on_white(image: DynamicImage) -> RgbImage {
     if let DynamicImage::ImageRgb8(rgb) = image {
         return rgb;
@@ -361,9 +401,81 @@ fn flatten_on_white(image: DynamicImage) -> RgbImage {
     rgb
 }
 
+pub(crate) fn decode_photo(path: &Path) -> Result<DynamicImage, String> {
+    let mut reader = ImageReader::open(path)
+        .map_err(|e| format!("No se pudo abrir {}: {e}", path.display()))?
+        .with_guessed_format()
+        .map_err(|e| format!("No se pudo identificar {}: {e}", path.display()))?;
+    if !matches!(reader.format(), Some(ImageFormat::Jpeg | ImageFormat::Png)) {
+        return Err(format!("{} no es una imagen JPG o PNG.", path.display()));
+    }
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_SIDE);
+    limits.max_image_height = Some(MAX_SIDE);
+    limits.max_alloc = Some(256 * 1024 * 1024);
+    reader.limits(limits);
+    let mut decoder = reader
+        .into_decoder()
+        .map_err(|e| format!("No se pudo leer {}: {e}", path.display()))?;
+    let (w, h) = decoder.dimensions();
+    if w == 0 || h == 0 || u64::from(w) * u64::from(h) > MAX_PIXELS {
+        return Err(format!("La imagen {} es demasiado grande.", path.display()));
+    }
+    let orientation = decoder
+        .orientation()
+        .map_err(|e| format!("No se pudo leer la orientación de {}: {e}", path.display()))?;
+    let mut image = DynamicImage::from_decoder(decoder)
+        .map_err(|e| format!("No se pudo decodificar {}: {e}", path.display()))?;
+    image.apply_orientation(orientation);
+    Ok(image)
+}
+
+fn turn_photo(image: DynamicImage, turns: i32) -> DynamicImage {
+    match turns.rem_euclid(4) {
+        0 => image,
+        1 => image.rotate90(),
+        2 => image.rotate180(),
+        _ => image.rotate270(),
+    }
+}
+
+pub fn photo_layout(width: f32, height: f32) -> [f32; 4] {
+    if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
+        return [0.0; 4];
+    }
+    let (w, h) = if width / height >= 612.0 / 792.0 {
+        (612.0, height / width * 612.0)
+    } else {
+        (width / height * 792.0, 792.0)
+    };
+    [(612.0 - w) / 2.0, (792.0 - h) / 2.0, w, h]
+}
+
+pub fn photo_preview(path: &Path, side: u32) -> Result<Thumb, String> {
+    if side == 0 {
+        return Err("El tamaño de miniatura debe ser mayor que cero.".into());
+    }
+    let image = DynamicImage::ImageRgb8(flatten_on_white(decode_photo(path)?))
+        .thumbnail(side, side)
+        .into_rgba8();
+    Ok(Thumb {
+        width: image.width() as usize,
+        height: image.height() as usize,
+        rgba: image.into_raw(),
+    })
+}
+
+#[cfg(test)]
 pub fn photos(inputs: &[PathBuf], out: &Path) -> Result<(), String> {
+    photos_with_turns(inputs, &[], out)
+}
+
+pub fn photos_with_turns(inputs: &[PathBuf], turns: &[i32], out: &Path) -> Result<(), String> {
     if inputs.is_empty() {
         return Err("Seleccione al menos una imagen JPG o PNG.".into());
+    }
+    if !turns.is_empty() && turns.len() != inputs.len() {
+        return Err("Debe indicar el giro de cada imagen.".into());
     }
     for input in inputs {
         distinct(input, out)?;
@@ -372,38 +484,12 @@ pub fn photos(inputs: &[PathBuf], out: &Path) -> Result<(), String> {
     let mut doc = p
         .create_new_pdf()
         .map_err(|e| format!("No se pudo crear el PDF: {e}"))?;
-    for path in inputs {
-        let mut reader = ImageReader::open(path)
-            .map_err(|e| format!("No se pudo abrir {}: {e}", path.display()))?
-            .with_guessed_format()
-            .map_err(|e| format!("No se pudo identificar {}: {e}", path.display()))?;
-        if !matches!(reader.format(), Some(ImageFormat::Jpeg | ImageFormat::Png)) {
-            return Err(format!("{} no es una imagen JPG o PNG.", path.display()));
-        }
-        let mut limits = image::Limits::default();
-        limits.max_image_width = Some(MAX_SIDE);
-        limits.max_image_height = Some(MAX_SIDE);
-        limits.max_alloc = Some(256 * 1024 * 1024);
-        reader.limits(limits);
-        let mut decoder = reader
-            .into_decoder()
-            .map_err(|e| format!("No se pudo leer {}: {e}", path.display()))?;
-        let (w, h) = decoder.dimensions();
-        if w == 0 || h == 0 || u64::from(w) * u64::from(h) > MAX_PIXELS {
-            return Err(format!("La imagen {} es demasiado grande.", path.display()));
-        }
-        let orientation = decoder
-            .orientation()
-            .map_err(|e| format!("No se pudo leer la orientación de {}: {e}", path.display()))?;
-        let mut img = DynamicImage::from_decoder(decoder)
-            .map_err(|e| format!("No se pudo decodificar {}: {e}", path.display()))?;
-        img.apply_orientation(orientation);
-        // Flatten transparency against white while keeping the original pixels.
-        let rgb = flatten_on_white(img);
+    for (i, path) in inputs.iter().enumerate() {
+        let image = turn_photo(decode_photo(path)?, turns.get(i).copied().unwrap_or(0));
+        let rgb = flatten_on_white(image);
         let (w, h) = rgb.dimensions();
         let img = DynamicImage::ImageRgb8(rgb);
-        let scale = (612.0_f32 / w as f32).min(792.0 / h as f32);
-        let (iw, ih) = (w as f32 * scale, h as f32 * scale);
+        let [x, y, iw, ih] = photo_layout(w as f32, h as f32);
         let mut page = doc
             .pages_mut()
             .create_page_at_end(PdfPagePaperSize::new_custom(
@@ -413,8 +499,8 @@ pub fn photos(inputs: &[PathBuf], out: &Path) -> Result<(), String> {
             .map_err(|e| format!("No se pudo crear la página: {e}"))?;
         page.objects_mut()
             .create_image_object(
-                PdfPoints::new((612.0 - iw) / 2.0),
-                PdfPoints::new((792.0 - ih) / 2.0),
+                PdfPoints::new(x),
+                PdfPoints::new(y),
                 &img,
                 Some(PdfPoints::new(iw)),
                 Some(PdfPoints::new(ih)),
@@ -444,23 +530,38 @@ pub fn export_images(
     }
     let p = pdfium()?;
     let doc = open_pdf(&p, input)?;
-    let mut outputs = Vec::with_capacity(pages.len());
     let page_count = doc.pages().len() as usize;
-    for (n, &i) in pages.iter().enumerate() {
+    let paths: Vec<PathBuf> = pages
+        .iter()
+        .map(|&i| dir.join(format!("pagina-{:04}.{ext}", i + 1)))
+        .collect();
+    let mut unique = std::collections::HashSet::with_capacity(paths.len());
+    if paths.iter().any(|path| !unique.insert(path.clone())) {
+        return Err("La selección contiene páginas repetidas.".into());
+    }
+    for (&i, path) in pages.iter().zip(&paths) {
         if i >= page_count {
             return Err(format!("La página {} no existe.", i.saturating_add(1)));
         }
+        distinct(input, path)?;
+    }
+    let mut outputs = Vec::with_capacity(pages.len());
+    for (&i, path) in pages.iter().zip(paths) {
         let page = doc
             .pages()
             .get(i as i32)
             .map_err(|e| format!("No se pudo abrir la página {}: {e}", i + 1))?;
-        let (w, _h) = dimensions(&page, dpi)?;
+        let (w, h) = raster_dimensions(page.width().value, page.height().value, dpi)?;
         let image = page
-            .render_with_config(&PdfRenderConfig::new().set_target_width(w as i32))
+            .render_with_config(&PdfRenderConfig::new().set_fixed_size(w as i32, h as i32))
             .and_then(|b| b.as_image())
             .map_err(|e| format!("No se pudo convertir la página {}: {e}", i + 1))?;
-        let path = dir.join(format!("pagina-{:04}-{:04}.{ext}", i + 1, n + 1));
-        distinct(input, &path)?;
+        if image.width() != w || image.height() != h {
+            return Err(format!(
+                "No se pudo obtener el tamaño exacto de la página {}.",
+                i + 1
+            ));
+        }
         if fmt == ImageFormat::Jpeg {
             flatten_on_white(image)
                 .save_with_format(&path, fmt)
@@ -478,6 +579,30 @@ pub fn export_images(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn photo_geometry_and_raster_dimensions_are_consistent() {
+        assert_eq!(photo_layout(1200.0, 600.0), [0.0, 243.0, 612.0, 306.0]);
+        assert_eq!(photo_layout(600.0, 1200.0), [108.0, 0.0, 396.0, 792.0]);
+        assert_eq!(photo_layout(0.0, 1.0), [0.0; 4]);
+        assert_eq!(raster_dimensions(612.0, 792.0, 300).unwrap(), (2550, 3300));
+        assert!(raster_dimensions(f32::NAN, 792.0, 300).is_err());
+        assert!(raster_dimensions(612.0, 792.0, 0).is_err());
+    }
+
+    #[test]
+    fn manual_photo_turns_are_per_image_and_wrap() {
+        let image = DynamicImage::ImageRgb8(RgbImage::from_pixel(2, 3, Rgb([1, 2, 3])));
+        let no_turn = turn_photo(image.clone(), 0);
+        let clockwise = turn_photo(image.clone(), 1);
+        let counterclockwise = turn_photo(image, -1);
+        assert_eq!((no_turn.width(), no_turn.height()), (2, 3));
+        assert_eq!((clockwise.width(), clockwise.height()), (3, 2));
+        assert_eq!(
+            (counterclockwise.width(), counterclockwise.height()),
+            (3, 2)
+        );
+    }
+
     #[test]
     fn rotations_are_relative_and_wrap() {
         assert_eq!(rotation_value(rotation(-1)), 3);
@@ -515,8 +640,15 @@ mod tests {
         doc.add_object(dictionary! { "Type" => "Sig", "ByteRange" => vec![Object::Integer(0), Object::Integer(1), Object::Integer(2), Object::Integer(3)] });
         doc.save(&input).unwrap();
         assert!(check_editable(&input).is_err());
-        let (a, b) = compress(&input, &output).unwrap();
-        assert_eq!(a, b);
+        let prepared = crate::compression::prepare(&input).unwrap();
+        for level in crate::compression::Level::ALL {
+            let measured = prepared.measurement(level);
+            assert_eq!(measured.outcome, crate::compression::Outcome::Protected);
+            assert_eq!(prepared.before, measured.after);
+        }
+        prepared
+            .publish(crate::compression::Level::Maximum, &output)
+            .unwrap();
         assert_eq!(fs::read(input).unwrap(), fs::read(output).unwrap());
     }
 }

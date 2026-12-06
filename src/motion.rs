@@ -26,6 +26,7 @@ pub(super) struct Swap {
     pub from: usize,
     pub to: usize,
     started: f64,
+    inserted: bool,
 }
 
 impl Swap {
@@ -36,6 +37,18 @@ impl Swap {
             from,
             to,
             started: ctx.input(|i| i.time),
+            inserted: false,
+        }
+    }
+
+    pub fn insert<T>(ctx: &Context, entries: &mut [T], from: usize, to: usize) -> Self {
+        move_entry(entries, from, to);
+        ctx.request_repaint();
+        Self {
+            from,
+            to,
+            started: ctx.input(|i| i.time),
+            inserted: true,
         }
     }
 
@@ -49,6 +62,14 @@ impl Swap {
             t: one_shot(ctx, self.started, SWAP_SECONDS),
             emphasis: 1.0 - one_shot(ctx, self.started + SWAP_SECONDS, EMPHASIS_SECONDS),
         }
+    }
+}
+
+pub(super) fn move_entry<T>(entries: &mut [T], from: usize, to: usize) {
+    if from < to {
+        entries[from..=to].rotate_left(1);
+    } else if to < from {
+        entries[to..=from].rotate_right(1);
     }
 }
 
@@ -74,6 +95,18 @@ impl SwapView {
         }
         let old_index = if new_index == self.swap.to {
             self.swap.from
+        } else if self.swap.inserted {
+            match self.swap.from.cmp(&self.swap.to) {
+                std::cmp::Ordering::Less if (self.swap.from..self.swap.to).contains(&new_index) => {
+                    new_index + 1
+                }
+                std::cmp::Ordering::Greater
+                    if (self.swap.to + 1..=self.swap.from).contains(&new_index) =>
+                {
+                    new_index - 1
+                }
+                _ => return placed,
+            }
         } else if new_index == self.swap.from {
             self.swap.to
         } else {
@@ -95,6 +128,7 @@ mod tests {
             from: 1,
             to: 0,
             started: 0.0,
+            inserted: false,
         };
         let slot = |n| {
             Rect::from_min_size(

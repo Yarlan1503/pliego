@@ -2,6 +2,24 @@
 
 [← Volver al README](README.md)
 
+## 0.1.9 — Ordena archivos y compara la compresión
+
+- En **Unir PDFs** y **Fotos a PDF**, arrastra una entrada dentro de la lista para reordenarla. Los rangos se actualizan y cada foto conserva su propio giro.
+- **Comprimir PDF** compara los pesos de tres copias preparadas: **Sin pérdida**, **Equilibrada** y **Máxima**. Los dos últimos niveles pueden reducir el detalle de imágenes compatibles; el peso mostrado se mide antes de guardar.
+- Si cambia el PDF de origen y se vuelve a medir, **Comprimir PDF** distingue el nuevo borrador de la última copia guardada.
+- **Organizar páginas**, **Extraer páginas** y **PDF a imágenes** conservan el borrador si no se puede abrir el PDF elegido para sustituirlo.
+- **Reconocer texto** también rechaza PDF cifrados que se pueden abrir sin introducir contraseña.
+
+## 0.1.8 — Ordena las hojas al arrastrarlas
+
+- En **Organizar páginas**, arrastra una miniatura y suéltala en la posición señalada. Las otras hojas se recorren sin intercambiarse entre sí. Puedes usar **Deshacer** o seguir moviendo con los botones.
+
+## 0.1.7 — Revisa antes de guardar
+
+- **Organizar, Extraer y PDF a imágenes**: hojas grandes con proporciones reales, vista ampliada con anterior/siguiente y salto por número. **Organizar** distingue la posición de salida y permite girar en ambos sentidos; **Extraer** y **PDF a imágenes** permiten revisar solo las marcadas.
+- **Unir**: primera hoja y rango de salida por PDF. **Fotos a PDF**: vista de la hoja Carta con la orientación de la cámara y giro por foto. **PDF a imágenes**: perfiles de exportación y dimensiones previstas por hoja.
+- **Comprimir**: comprueba el ahorro y, si se indica, si cabe en el límite del trámite antes de elegir dónde guardar. **Reconocer texto**: progreso por página, informe de omisiones y búsqueda en la copia.
+
 ## 0.1.6 — Las herramientas, de entrada
 
 - La portada abre directamente en las siete herramientas, sin el recuadro de bienvenida. Las fichas de proporción 3:2 se acomodan al ancho de la ventana.

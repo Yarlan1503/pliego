@@ -1,13 +1,17 @@
 //! Immutable output recipe. Built on edits, never from every page on each frame.
 use super::{Draft, Tool};
+use crate::{compression::SourceVersion, engine::PageSpec};
 use std::path::PathBuf;
 
 #[derive(PartialEq, Eq)]
 pub(super) struct Edition {
     files: Vec<PathBuf>,
+    merge_counts: Option<Vec<usize>>,
     pages: Vec<(usize, i32)>,
+    photo_turns: Vec<i32>,
     images: Option<(&'static str, u32, String)>,
     language: Option<&'static str>,
+    compression_source: Option<SourceVersion>,
     pub count: usize,
     pub summary: String,
 }
@@ -20,6 +24,14 @@ impl Edition {
             .map(|p| (p.index + 1, p.turns.rem_euclid(4)))
             .collect();
         let count = pages.len();
+        let merge_counts = if tool == Tool::Merge {
+            d.files
+                .iter()
+                .map(|path| d.merge_covers.get(path)?.as_ref().ok().map(|c| c.count))
+                .collect::<Option<Vec<_>>>()
+        } else {
+            None
+        };
         let summary = match tool {
             Tool::Extract | Tool::Images if count == 0 => "Ninguna página marcada".into(),
             Tool::Extract | Tool::Images => {
@@ -39,7 +51,14 @@ impl Edition {
                 "{count} páginas · {} giradas",
                 pages.iter().filter(|p| p.1 != 0).count()
             ),
-            Tool::Merge => format!("{} PDFs en la lista", d.files.len()),
+            Tool::Merge => match merge_counts.as_ref().and_then(|counts| {
+                counts
+                    .iter()
+                    .try_fold(0_usize, |total, &n| total.checked_add(n))
+            }) {
+                Some(total) if total > 0 => format!("{} PDFs · {total} páginas", d.files.len()),
+                _ => format!("{} PDFs en la lista", d.files.len()),
+            },
             Tool::Photos => format!("{} fotos · una por hoja", d.files.len()),
             Tool::Ocr => format!(
                 "Idioma: {}",
@@ -49,17 +68,58 @@ impl Edition {
                     _ => "Español",
                 }
             ),
-            Tool::Compress => "Compresión sin pérdida".into(),
+            Tool::Compress => format!("Compresión: {}", d.compression_level.label()),
         };
         Self {
             files: d.files.clone(),
+            merge_counts,
             pages,
+            photo_turns: if tool == Tool::Photos {
+                (0..d.files.len())
+                    .map(|i| d.photo_turns.get(i).copied().unwrap_or(0).rem_euclid(4))
+                    .collect()
+            } else {
+                vec![]
+            },
             images: (tool == Tool::Images)
                 .then(|| (d.format, d.dpi, d.folder_name.trim().to_owned())),
             language: (tool == Tool::Ocr).then_some(d.lang),
+            compression_source: d.prepared.as_ref().map(|p| p.source_version().clone()),
             count,
             summary,
         }
+    }
+
+    pub fn visible_ids(&self) -> impl Iterator<Item = usize> + '_ {
+        self.pages.iter().map(|&(index, _)| index - 1)
+    }
+
+    pub fn page_specs(&self) -> Vec<PageSpec> {
+        self.pages
+            .iter()
+            .map(|&(index, turns)| PageSpec {
+                index: index - 1,
+                turns,
+            })
+            .collect()
+    }
+
+    pub fn photo_turns(&self) -> &[i32] {
+        &self.photo_turns
+    }
+
+    pub fn files(&self) -> &[PathBuf] {
+        &self.files
+    }
+
+    pub fn merge_counts(&self) -> Option<&[usize]> {
+        self.merge_counts.as_deref()
+    }
+
+    pub fn output_images(&self) -> Option<(&'static str, u32, &str)> {
+        self.images
+            .as_ref()
+            .map(|(format, dpi, folder)| (*format, *dpi, folder.as_str()))
     }
 }
 fn ranges(pages: &[(usize, i32)]) -> String {

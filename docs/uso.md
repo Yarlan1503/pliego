@@ -13,28 +13,30 @@ Si vuelves a **Todas las herramientas**, puedes retomar el trabajo mientras Plie
 ## Juntar dos PDF
 
 1. En la portada, elige **Unir PDFs** y pulsa **Añadir PDFs**. Para probar, elige dos PDF sencillos sin datos privados: un comprobante de muestra y un anexo, por ejemplo.
-2. Coloca el comprobante primero y el anexo después con **Subir** o **Bajar**. Las filas se desplazan para mostrar el cambio y Pliego indica la nueva posición. **Quitar** solo retira un archivo de la lista; no lo borra del disco.
+2. Identifica cada archivo por la miniatura de su primera hoja; usa **Ampliar** si necesitas ver más páginas. Arrastra una miniatura a la posición marcada por la línea, o usa **Subir** y **Bajar**. Los rangos indican dónde quedará cada PDF en la copia. **Deshacer movimiento** revierte el último cambio de orden. **Quitar** solo retira un archivo de la lista; no lo borra del disco.
 3. Pulsa **Guardar una copia…**. El nombre sugerido termina en `-unido.pdf`; puedes cambiarlo. Si ya existe un archivo con ese nombre, elige otro.
 4. Cuando aparezca la confirmación, abre la copia desde el mismo panel para comprobar que todo quedó en su sitio.
 
 ## Preparar páginas
 
-- **Organizar páginas** sirve cuando quieres conservar el documento, pero cambiar su orden u orientación. Elige una miniatura y usa **Mover antes**, **Mover después** o **Girar 90°**. **Deshacer** recupera el estado anterior. La miniatura gira antes de que guardes.
-- **Extraer páginas** sirve si solo quieres enviar algunas hojas. Marca las necesarias; el PDF nuevo las conserva en su orden original. Pliego no modifica lo que haya dentro de cada hoja: extraer unas páginas no equivale a tachar información.
+- **Organizar páginas** sirve cuando quieres conservar el documento, pero cambiar su orden u orientación. Arrastra una miniatura y suéltala donde aparezca la línea de inserción. Si la hoja de destino está fuera de pantalla, acerca el puntero al borde superior o inferior de la lista para desplazarla. Con `Esc` puedes cancelar el arrastre. También puedes usar **Mover antes**, **Mover después** o girar a izquierda o derecha. Al moverla, la tarjeta distingue dónde quedará en la copia del número que tenía en el original. **Deshacer** recupera el estado anterior.
+- **Extraer páginas** sirve si solo quieres enviar algunas hojas. Marca las necesarias y usa **Solo marcadas** para revisarlas en el orden de la copia. Pliego no modifica lo que haya dentro de cada hoja: extraer unas páginas no equivale a tachar información.
+
+En **Organizar páginas**, **Extraer páginas** y **PDF a imágenes**, pulsa **Ampliar** y usa **Anterior / Siguiente** para recorrer hojas sin cambiar lo que está seleccionado. Puedes verla completa o usar **Ampliar al doble**. **Cerrar** o `Esc` te devuelven a la hoja revisada. También puedes saltar por número desde la cuadrícula; en **Organizar** puedes hacerlo sin cerrar el visor con **Ir a posición**.
 
 Si guardas las páginas 2 y 4 y después marcas también la 3, la última copia sigue teniendo solo las páginas 2 y 4. El panel distingue esa copia de la selección que tienes ahora. Guarda una copia nueva con otro nombre para incluir la 3.
 
 ## Fotos e imágenes
 
-**Fotos a PDF** coloca una foto por hoja Carta, ajustada sin recortar. Usa JPG o PNG y fíjate en las miniaturas, los números y la indicación de primera hoja para comprobar el orden. En sentido contrario, **PDF a imágenes** exporta la página completa —texto, dibujo y fotos—, no solo las imágenes incrustadas. Para compartir, empieza por **JPG a 150 ppp**; para bordes más nítidos, prueba **PNG a 300 ppp**. Un ajuste más alto no recupera el detalle que ya se perdió al escanear.
+**Fotos a PDF** coloca una foto por hoja Carta, ajustada sin recortar. Arrastra las miniaturas para cambiar el orden. Si una foto está de lado, ábrela con **Ampliar** y gírala: ese giro acompaña a la foto cuando la mueves, sin tocar el JPG o PNG de origen. En sentido contrario, **PDF a imágenes** exporta la página completa —texto, dibujo y fotos—, no solo las imágenes incrustadas. **Para compartir** usa JPG a 150 ppp y **Más detalle**, PNG a 300 ppp. Puedes cambiar ambos en **Personalizado**. Al ampliar una hoja, Pliego indica sus dimensiones de salida para la resolución elegida. Un ajuste más alto no recupera el detalle que ya se perdió al escanear.
 
 Al exportar imágenes, pon nombre a **una carpeta nueva** y elige dónde crearla. Pliego no añade imágenes a una carpeta de salida que ya exista.
 
 ## Comprimir y reconocer texto
 
-**Comprimir PDF** optimiza la estructura sin bajar la resolución de las imágenes. Si el PDF ya está optimizado o contiene elementos que no conviene reescribir, el resultado puede ocupar lo mismo. Pliego informa del peso de origen y el final.
+En **Comprimir PDF**, pulsa **Comprobar cuánto se reduce** para ver el peso de cada nivel antes de guardar. **Sin pérdida** conserva la calidad de las imágenes. **Equilibrada** y **Máxima** pueden reducir la resolución y el detalle de imágenes compatibles, sin volver imagen el texto ni los dibujos vectoriales. Si el trámite exige un máximo en MB, introdúcelo: cada opción indica si cabe. El peso se mide en la misma copia temporal que se guardará; el original no cambia. Algunos documentos no se reducen más con los niveles altos. Antes de enviar un escaneo comprimido, abre la copia y confirma que los datos pequeños sigan legibles.
 
-**Reconocer texto** añade una capa buscable a páginas escaneadas. Elige **Español**, **Inglés** o ambos, guarda la copia y busca una palabra visible. Si una página ya contiene texto, se omite; un pie de página digital basta para que también se omita la imagen de esa página. Algunos PDF cifrados, firmados, recortados o girados pueden no admitirse para OCR. Verifica los datos que importen: el reconocimiento puede equivocar una letra, un nombre o una cifra.
+**Reconocer texto** añade una capa buscable a páginas escaneadas. Elige **Español**, **Inglés** o ambos y revisa el progreso por página. Una vez guardada, usa **Probar búsqueda** con un folio o apellido visible. Pliego señala las hojas omitidas porque detectó texto; un pie de página digital basta para que también se omita el cuerpo escaneado de esa hoja. Algunos PDF cifrados, firmados, recortados o girados pueden no admitirse para OCR. Verifica los datos que importen: el reconocimiento puede equivocar una letra, un nombre o una cifra.
 
 ## Si Pliego no acepta un archivo
 

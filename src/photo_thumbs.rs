@@ -9,25 +9,10 @@ use std::{
 const SIDE: u32 = 96;
 const CAPACITY: usize = 64;
 fn decode(path: &Path) -> Option<egui::ColorImage> {
-    // JPEG's decoder reads the compressed stream into memory before decoding.
-    // Skip an oversized or non-regular source in the preview, not in the export.
-    let file = std::fs::File::open(path).ok()?;
-    let meta = file.metadata().ok()?;
-    if !meta.is_file() || meta.len() > 32 * 1024 * 1024 {
-        return None;
-    }
-    let mut reader = image::ImageReader::new(std::io::BufReader::new(file))
-        .with_guessed_format()
-        .ok()?;
-    let mut limits = image::Limits::default();
-    limits.max_alloc = Some(96 * 1024 * 1024);
-    limits.max_image_width = Some(16000);
-    limits.max_image_height = Some(16000);
-    reader.limits(limits);
-    let image = reader.decode().ok()?.thumbnail(SIDE, SIDE).into_rgba8();
+    let thumb = crate::engine::photo_preview(path, SIDE).ok()?;
     Some(egui::ColorImage::from_rgba_unmultiplied(
-        [image.width() as usize, image.height() as usize],
-        image.as_raw(),
+        [thumb.width, thumb.height],
+        &thumb.rgba,
     ))
 }
 #[derive(Default)]

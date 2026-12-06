@@ -60,7 +60,7 @@ impl Tool {
                 "Acomoda los PDFs en el orden en que deben aparecer en el documento nuevo."
             }
             Self::Compress => {
-                "Intenta reducir el peso del archivo sin bajar la calidad de las imágenes."
+                "Compara cuánto pesaría la copia con distintos niveles de compresión."
             }
             Self::Organize => {
                 "Ordena, gira o quita páginas. La miniatura muestra cómo quedarán en la copia."
@@ -97,9 +97,23 @@ impl Tool {
 enum PageAction {
     Earlier,
     Later,
-    Rotate,
+    Rotate(i32),
     Remove,
     Undo,
+}
+
+enum DetailAction {
+    Navigate(usize),
+    Rotate(i32),
+    ToggleSelection,
+}
+
+pub(super) fn preview_extent(size: Vec2, limit: Vec2, angle: f32) -> Vec2 {
+    let size = size / size.x.max(size.y);
+    let (sin, cos) = angle.sin_cos();
+    let (sin, cos) = (sin.abs(), cos.abs());
+    let bounds = Vec2::new(size.x * cos + size.y * sin, size.x * sin + size.y * cos);
+    bounds * (limit.x / bounds.x).min(limit.y / bounds.y)
 }
 
 impl App {
@@ -179,6 +193,7 @@ impl App {
                 });
             });
         }
+        self.detail_modal(ctx);
     }
 
     fn source_card(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, tool: Tool) {
@@ -291,18 +306,26 @@ impl App {
         quiet(
             ui,
             if tool == Tool::Photos {
-                "Este será el orden de las fotos en el PDF."
+                "Arrastra las miniaturas para ordenar las fotos del PDF."
             } else {
-                "Este será el orden de los PDFs en la copia."
+                "Arrastra las miniaturas para ordenar los PDFs de la copia."
             },
         );
         ui.add_space(4.0);
         let count = self.draft.files.len();
+        let photo = tool == Tool::Photos;
+        let ranges = super::source_review::merge_ranges(self.draft.files.iter().map(|path| {
+            self.draft
+                .merge_covers
+                .get(path)
+                .and_then(|value| value.as_ref().ok())
+                .map(|cover| cover.count)
+        }));
         let view = self.draft.file_swap.map(|swap| swap.view(ui.ctx()));
         let moving = view.is_some_and(motion::SwapView::moving);
         let front = view.filter(|s| s.moving()).map(motion::SwapView::current);
         let width = ui.available_width();
-        let height = if tool == Tool::Photos { 58.0 } else { 45.0 };
+        let height = 72.0;
         let pitch = height + 5.0;
         let (shelf, _) =
             ui.allocate_exact_size(Vec2::new(width, pitch * count as f32), egui::Sense::hover());
@@ -313,8 +336,10 @@ impl App {
             )
         };
         let mut action = None;
+        let mut inspect = None;
         for i in (0..count).filter(|i| Some(*i) != front).chain(front) {
             let path = &self.draft.files[i];
+            let cover = self.draft.merge_covers.get(path);
             let area = view.map_or_else(|| slot(i), |s| s.rect(i, slot));
             if !ui.is_rect_visible(area) {
                 continue;
@@ -354,34 +379,99 @@ impl App {
                                 .color(CENOTE),
                         ),
                     );
-                    if tool == Tool::Photos {
-                        let (rect, r) =
-                            ui.allocate_exact_size(Vec2::new(48.0, 40.0), egui::Sense::hover());
-                        ui.painter().rect_filled(rect, 3, PAPEL);
-                        if let Some(tex) = self.draft.photos.get(ui.ctx(), path) {
-                            art::image_at_angle(ui.painter(), rect, tex, 0.0);
+                    let (rect, response) = ui.allocate_exact_size(
+                        Vec2::new(52.0, 58.0),
+                        if count > 1 {
+                            egui::Sense::drag()
                         } else {
-                            art::symbol(ui.painter(), rect.shrink(9.0), tool);
+                            egui::Sense::hover()
+                        },
+                    );
+                    if count > 1 {
+                        if response.hovered() && self.file_drag.is_none() {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
                         }
-                        if i == 0 {
-                            let badge = egui::Rect::from_min_size(
-                                rect.left_bottom() - egui::vec2(0.0, 13.0),
-                                egui::vec2(48.0, 13.0),
-                            );
-                            ui.painter().rect_filled(badge, 2, AGUA);
-                            ui.painter().text(
-                                badge.center(),
-                                egui::Align2::CENTER_CENTER,
-                                "1ª hoja",
-                                egui::FontId::proportional(10.0),
-                                CENOTE,
-                            );
+                        if response.drag_started_by(egui::PointerButton::Primary) {
+                            self.file_drag = Some(i);
                         }
-                        r.on_hover_text(name(path));
                     }
-                    let filename = egui::Label::new(RichText::new(name(path)).strong()).truncate();
-                    ui.add_sized([(ui.available_width() - 152.0).max(10.0), 25.0], filename)
-                        .on_hover_text(path.display().to_string());
+                    if photo {
+                        if let Some(tex) = self.draft.photos.get(ui.ctx(), path) {
+                            let turns = self.draft.photo_turns.get(i).copied().unwrap_or(0);
+                            super::source_review::draw_photo_sheet(ui.painter(), rect, tex, turns);
+                        } else {
+                            art::symbol(ui.painter(), rect.shrink(10.0), tool);
+                        }
+                    } else if let Some(Ok(cover)) = cover {
+                        match &cover.thumbnail {
+                            Ok(tex) => art::image_at_angle(ui.painter(), rect, tex, 0.0),
+                            Err(_) => art::symbol(ui.painter(), rect.shrink(10.0), tool),
+                        }
+                    } else {
+                        art::symbol(ui.painter(), rect.shrink(10.0), tool);
+                    }
+                    let tip = match cover {
+                        Some(Err(e)) => e.clone(),
+                        Some(Ok(cover)) => cover
+                            .thumbnail
+                            .as_ref()
+                            .err()
+                            .cloned()
+                            .unwrap_or_else(|| name(path)),
+                        _ => name(path),
+                    };
+                    response.on_hover_text(tip);
+                    let text_width = (ui.available_width() - 232.0).max(50.0);
+                    let label = ui.vertical(|ui| {
+                        ui.set_width(text_width);
+                        ui.add(egui::Label::new(RichText::new(name(path)).strong()).truncate())
+                            .on_hover_text(path.display().to_string());
+                        let subtitle = if photo {
+                            if i == 0 {
+                                "Primera hoja · Carta".to_owned()
+                            } else {
+                                format!("Hoja {} · Carta", i + 1)
+                            }
+                        } else {
+                            match cover {
+                                Some(Ok(c)) => match ranges[i] {
+                                    Some((start, end)) if start == end => {
+                                        format!("Pág. {start} de la copia")
+                                    }
+                                    Some((start, end)) => {
+                                        format!("Págs. {start}–{end} de la copia")
+                                    }
+                                    None => format!("{} páginas · rango pendiente", c.count),
+                                },
+                                Some(Err(_)) => "No se pudo abrir el PDF".to_owned(),
+                                None => "Calculando páginas…".to_owned(),
+                            }
+                        };
+                        ui.add(egui::Label::new(RichText::new(&subtitle).size(12.0)).truncate())
+                            .on_hover_text(subtitle);
+                    });
+                    if count > 1 {
+                        let grab = ui.interact(
+                            label.response.rect,
+                            ui.id().with("drag-source-name"),
+                            egui::Sense::drag(),
+                        );
+                        if grab.hovered() && self.file_drag.is_none() {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                        }
+                        if grab.drag_started_by(egui::PointerButton::Primary) {
+                            self.file_drag = Some(i);
+                        }
+                    }
+                    if ui
+                        .add_enabled(
+                            photo || matches!(cover, Some(Ok(_))),
+                            small_action("Ampliar"),
+                        )
+                        .clicked()
+                    {
+                        inspect = Some(i);
+                    }
                     if ui
                         .add_enabled(i > 0, small_action("Subir"))
                         .on_hover_text("Mover antes")
@@ -406,31 +496,46 @@ impl App {
                 },
             );
         }
-        if let Some((i, action)) = action {
+        if self.file_drag.is_some() {
+            self.file_drag_list(ui, shelf, pitch);
+        } else if let Some((i, action)) = action {
+            if photo {
+                self.draft.photo_turns.resize(count, 0);
+            }
             match action {
-                PageAction::Earlier => {
+                PageAction::Earlier | PageAction::Later => {
+                    let target = if matches!(action, PageAction::Earlier) {
+                        i - 1
+                    } else {
+                        i + 1
+                    };
+                    if photo {
+                        self.draft.photo_turns.swap(i, target);
+                    }
                     self.draft.file_swap = Some(motion::Swap::apply(
                         ui.ctx(),
                         &mut self.draft.files,
                         i,
-                        i - 1,
-                    ))
-                }
-                PageAction::Later => {
-                    self.draft.file_swap = Some(motion::Swap::apply(
-                        ui.ctx(),
-                        &mut self.draft.files,
-                        i,
-                        i + 1,
-                    ))
+                        target,
+                    ));
+                    self.draft.file_move_undo = Some((i, target));
                 }
                 PageAction::Remove => {
+                    if photo {
+                        self.draft.removed_photo_turn = self.draft.photo_turns.remove(i);
+                    }
                     self.draft.removed = Some((i, self.draft.files.remove(i)));
                     self.draft.file_swap = None;
+                    self.draft.file_move_undo = None;
                 }
                 _ => (),
             }
             self.draft.current = None;
+        }
+        if let Some(i) = inspect
+            && self.file_drag.is_none()
+        {
+            self.open_source_detail(ui.ctx(), i, 0);
         }
         if let Some(swap) = self.draft.file_swap {
             quiet(
@@ -442,21 +547,44 @@ impl App {
                 ),
             );
         }
+        if let Some((from, to)) = self.draft.file_move_undo
+            && ui
+                .add_enabled(
+                    !moving && self.file_drag.is_none(),
+                    small_action("Deshacer movimiento"),
+                )
+                .clicked()
+        {
+            self.insert_file(ui.ctx(), to, from);
+            self.draft.file_move_undo = None;
+        }
     }
 
     fn undo_remove(&mut self) {
         if let Some((index, path)) = self.draft.removed.take() {
-            self.draft
-                .files
-                .insert(index.min(self.draft.files.len()), path);
+            let pos = index.min(self.draft.files.len());
+            if self.tool == Some(Tool::Photos) {
+                self.draft.photo_turns.resize(self.draft.files.len(), 0);
+                self.draft
+                    .photo_turns
+                    .insert(pos, self.draft.removed_photo_turn);
+            }
+            self.draft.files.insert(pos, path);
             self.draft.current = None;
             self.draft.file_swap = None;
+            self.draft.file_move_undo = None;
         }
     }
     fn pages_card(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, tool: Tool) {
+        if std::mem::take(&mut self.reveal_pages) && ui.clip_rect().height() < 300.0 {
+            // In a short window the source header would otherwise hide the sheets.
+            ui.scroll_to_cursor(Some(egui::Align::Min));
+        }
         let organizing = tool == Tool::Organize;
         let count = self.draft.pages.len();
-        let selection = self.edition(tool).count;
+        let edition = self.edition(tool);
+        let selection = edition.count;
+
         ui.horizontal_wrapped(|ui| {
             ui.label(
                 RichText::new(if organizing {
@@ -467,15 +595,65 @@ impl App {
                 .strong()
                 .color(TINTA),
             );
+            if organizing && count > 1 {
+                quiet(ui, "Arrastra una hoja para moverla.");
+            }
             if !organizing {
-                if ui.add(small_action("Todas")).clicked() {
+                if ui.add(small_action("Marcar todas")).clicked() {
                     self.draft.current = None;
                     self.draft.pages.iter_mut().for_each(|p| p.selected = true);
                 }
-                if ui.add(small_action("Ninguna")).clicked() {
+                if ui.add(small_action("Desmarcar todas")).clicked() {
                     self.draft.current = None;
                     self.draft.pages.iter_mut().for_each(|p| p.selected = false);
                 }
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            if !organizing {
+                for (filtered, label) in [(false, "Ver todas"), (true, "Solo marcadas")] {
+                    if ui
+                        .selectable_label(self.draft.only_marked == filtered, label)
+                        .clicked()
+                    {
+                        self.draft.only_marked = filtered;
+                    }
+                }
+            }
+            ui.label(if organizing {
+                "Ir a posición"
+            } else {
+                "Ir a página"
+            });
+            let response = ui.add_sized(
+                [60.0, 28.0],
+                egui::TextEdit::singleline(&mut self.draft.jump_page)
+                    .char_limit(8)
+                    .hint_text("número"),
+            );
+            let jump =
+                response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+            let page = self
+                .draft
+                .jump_page
+                .trim()
+                .parse::<usize>()
+                .ok()
+                .and_then(|n| n.checked_sub(1))
+                .and_then(|i| {
+                    if organizing {
+                        self.draft.pages.get(i)
+                    } else {
+                        self.draft.pages.iter().find(|p| p.index == i)
+                    }
+                });
+            if (ui.add_enabled(page.is_some(), small_action("Ir")).clicked() || jump)
+                && let Some(page) = page
+            {
+                if !organizing && !page.selected {
+                    self.draft.only_marked = false;
+                }
+                self.draft.reveal_page = Some(page.index);
             }
         });
         if organizing {
@@ -484,117 +662,202 @@ impl App {
         ui.add_space(5.0);
         let view = self.draft.page_swap.map(|swap| swap.view(ctx));
         let moving = view.is_some_and(motion::SwapView::moving);
-        let front = view.filter(|s| s.moving()).map(motion::SwapView::current);
+        let mut expand = None;
         box_style(CALIZA, 9).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            egui::ScrollArea::vertical()
-                .id_salt("previews")
-                .max_height(330.0)
-                .show(ui, |ui| {
-                    let card = Vec2::new(99.0, 136.0);
-                    let step = card + Vec2::splat(7.0);
-                    let cols = (((ui.available_width() + 7.0) / step.x).floor() as usize).max(1);
-                    let len = self.draft.pages.len();
-                    let (shelf, _) = ui.allocate_exact_size(
-                        Vec2::new(ui.available_width(), step.y * len.div_ceil(cols) as f32),
-                        egui::Sense::hover(),
-                    );
-                    let slot = |i: usize| {
-                        egui::Rect::from_min_size(
-                            shelf.min
-                                + Vec2::new((i % cols) as f32 * step.x, (i / cols) as f32 * step.y),
-                            card,
-                        )
-                    };
-                    for i in (0..len).filter(|i| Some(*i) != front).chain(front) {
-                        let page = &mut self.draft.pages[i];
-                        let area = view.map_or_else(|| slot(i), |s| s.rect(i, slot));
-                        if !ui.is_rect_visible(area) {
-                            continue;
-                        }
-                        let selected = if organizing {
-                            self.draft.focus == Some(page.index)
-                        } else {
-                            page.selected
-                        };
-                        let page_id = ui.make_persistent_id((
-                            "page-preview",
-                            self.draft.files.first(),
-                            page.index,
-                        ));
-                        let tint =
-                            ctx.animate_bool_with_time(page_id.with("selection"), selected, 0.12);
-                        let mut at = ui.new_child(
-                            egui::UiBuilder::new()
-                                .id_salt(page.index)
-                                .max_rect(area.shrink(5.0))
-                                .layout(egui::Layout::top_down(egui::Align::Center)),
-                        );
-                        at.set_clip_rect(ui.clip_rect().intersect(shelf.expand(5.0)));
-                        at.painter().rect(
-                            area,
-                            8,
-                            art::blend(PAPEL, AGUA, tint),
-                            egui::Stroke::new(1.0_f32, if selected { CENOTE } else { BORDER }),
-                            egui::StrokeKind::Inside,
-                        );
-                        if moving {
-                            at.disable();
-                        }
-                        let (rect, thumb) =
-                            at.allocate_exact_size(Vec2::new(82.0, 100.0), egui::Sense::click());
-                        at.painter().rect_filled(rect, 3, PAPEL);
-                        if let Some(texture) = self.draft.textures.get(page.index) {
-                            let angle = ctx.animate_value_with_time(
-                                page_id.with("rotation"),
-                                page.turns as f32 * std::f32::consts::FRAC_PI_2,
-                                motion::TURN_SECONDS,
-                            );
-                            art::image_at_angle(at.painter(), rect.shrink(3.0), texture, angle);
-                        } else {
-                            at.painter().text(
-                                rect.center(),
-                                egui::Align2::CENTER_CENTER,
-                                (page.index + 1).to_string(),
-                                egui::FontId::proportional(20.0),
-                                CENOTE,
-                            );
-                        }
-                        if selected && !organizing {
-                            let tick = egui::Rect::from_min_size(
-                                rect.left_top() + Vec2::splat(3.0),
-                                Vec2::splat(17.0),
-                            );
-                            at.painter().rect_filled(tick, 3, AGUA);
-                            art::tick(at.painter(), tick, CENOTE);
-                        }
-                        if selected && organizing {
-                            at.painter().text(
-                                rect.left_top() + Vec2::splat(4.0),
-                                egui::Align2::LEFT_TOP,
-                                "Activa",
-                                egui::FontId::proportional(11.0),
-                                CENOTE,
-                            );
-                        }
-                        let degrees = page.turns.rem_euclid(4) * 90;
-                        let text = if degrees == 0 {
-                            format!("Pág. {}", page.index + 1)
-                        } else {
-                            format!("Pág. {} · {degrees}°", page.index + 1)
-                        };
-                        let button = at.add(egui::Button::new(text).selected(selected));
-                        if thumb.clicked() || button.clicked() {
-                            if organizing {
-                                self.draft.focus = Some(page.index);
-                            } else {
-                                page.selected = !selected;
-                                self.draft.current = None;
-                            }
-                        }
+            const GAP: f32 = 9.0;
+            const PAD: f32 = 5.0;
+            const FOOT: f32 = 30.0;
+            let width = ui.available_width();
+            let cols = (((width + GAP) / (172.0 + GAP)).floor() as usize).max(1);
+            let side = (((width + GAP) / cols as f32) - GAP).min(214.0);
+            let cell = Vec2::new(side, side + FOOT);
+            let step = cell + Vec2::splat(GAP);
+            let filtered: Vec<usize> = if !organizing && self.draft.only_marked {
+                let edition = self.edition(tool);
+                let visible: std::collections::HashSet<_> = edition.visible_ids().collect();
+                self.draft
+                    .pages
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, p)| visible.contains(&p.index).then_some(i))
+                    .collect()
+            } else {
+                (0..self.draft.pages.len()).collect()
+            };
+            let len = filtered.len();
+            if len == 0 {
+                quiet(ui, "No hay páginas marcadas para mostrar.");
+                return;
+            }
+            let (shelf, _) = ui.allocate_exact_size(
+                Vec2::new(width, (step.y * len.div_ceil(cols) as f32 - GAP).max(0.0)),
+                egui::Sense::hover(),
+            );
+            let grid = super::page_reorder::PageGrid::new(shelf.min, cols, len, cell, GAP);
+            let slot = |i| grid.slot(i);
+            let requested = self.draft.reveal_page;
+            if let Some(index) = requested
+                && let Some(slot_index) = filtered
+                    .iter()
+                    .position(|&i| self.draft.pages[i].index == index)
+            {
+                ui.scroll_to_rect(slot(slot_index), Some(egui::Align::Center));
+                self.draft.reveal_page = None;
+            }
+            for (slot_index, i) in filtered.iter().copied().enumerate() {
+                let page = &mut self.draft.pages[i];
+                let cell = view.map_or_else(|| slot(slot_index), |s| s.rect(i, slot));
+                if !ui.is_rect_visible(cell) {
+                    continue;
+                }
+                let selected = if organizing {
+                    self.draft.focus == Some(page.index)
+                } else {
+                    page.selected
+                };
+                let page_id =
+                    ui.make_persistent_id(("page-preview", self.draft.files.first(), page.index));
+                let tint = ctx.animate_bool_with_time(page_id.with("selection"), selected, 0.12);
+                let angle = ctx.animate_value_with_time(
+                    page_id.with("rotation"),
+                    page.turns as f32 * std::f32::consts::FRAC_PI_2,
+                    motion::TURN_SECONDS,
+                );
+                let texture = self.draft.textures.get(page.index).and_then(Option::as_ref);
+                let size = self
+                    .draft
+                    .page_sizes
+                    .get(page.index)
+                    .map(|&[w, h]| Vec2::new(w, h))
+                    .or_else(|| texture.map(egui::TextureHandle::size_vec2))
+                    .unwrap_or(Vec2::new(1.0, 1.4));
+                // Keep the cell stable when the paper and its frame turn.
+                let extent = preview_extent(size, Vec2::splat(side - 2.0 * PAD), angle);
+                let rect = egui::Rect::from_center_size(
+                    egui::pos2(cell.center().x, cell.top() + side / 2.0),
+                    extent,
+                );
+                let area = egui::Rect::from_center_size(
+                    rect.center() + Vec2::new(0.0, FOOT / 2.0),
+                    Vec2::new(
+                        (extent.x + 2.0 * PAD).max(140.0_f32.min(side)),
+                        extent.y + 2.0 * PAD + FOOT,
+                    ),
+                );
+                let mut at = ui.new_child(
+                    egui::UiBuilder::new()
+                        .id_salt(page.index)
+                        .max_rect(area.shrink(5.0))
+                        .layout(egui::Layout::top_down(egui::Align::Center)),
+                );
+                at.set_clip_rect(ui.clip_rect().intersect(shelf.expand(5.0)));
+                at.painter().rect(
+                    area,
+                    8,
+                    art::blend(PAPEL, AGUA, tint),
+                    egui::Stroke::new(1.0_f32, if selected { CENOTE } else { BORDER }),
+                    egui::StrokeKind::Inside,
+                );
+                if moving {
+                    at.disable();
+                }
+                let can_reorder = organizing && count > 1;
+                let thumb = at.interact(
+                    rect,
+                    page_id.with("sheet"),
+                    if can_reorder {
+                        egui::Sense::click_and_drag()
+                    } else {
+                        egui::Sense::click()
+                    },
+                );
+                if can_reorder {
+                    if thumb.hovered() && self.page_drag.is_none() {
+                        ctx.set_cursor_icon(egui::CursorIcon::Grab);
                     }
-                });
+                    if thumb.drag_started_by(egui::PointerButton::Primary) {
+                        self.page_drag = Some(page.index);
+                    }
+                }
+                if let Some(texture) = texture {
+                    art::image_at_angle(at.painter(), rect, texture, angle);
+                } else {
+                    at.painter().rect_filled(rect, 2, Color32::WHITE);
+                    at.painter().text(
+                        rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        (page.index + 1).to_string(),
+                        egui::FontId::proportional(20.0),
+                        CENOTE,
+                    );
+                }
+                if selected && !organizing {
+                    let tick = egui::Rect::from_min_size(
+                        rect.left_top() + Vec2::splat(3.0),
+                        Vec2::splat(17.0),
+                    );
+                    at.painter().rect_filled(tick, 3, AGUA);
+                    art::tick(at.painter(), tick, CENOTE);
+                }
+                if selected && organizing {
+                    at.painter().text(
+                        rect.left_top() + Vec2::splat(4.0),
+                        egui::Align2::LEFT_TOP,
+                        "Activa",
+                        egui::FontId::proportional(11.0),
+                        CENOTE,
+                    );
+                }
+                if organizing && i != page.index {
+                    let badge = egui::Rect::from_min_size(
+                        area.right_top() + Vec2::new(-54.0, 3.0),
+                        Vec2::new(51.0, 17.0),
+                    );
+                    at.painter().rect_filled(badge, 4, PAPEL);
+                    at.painter().text(
+                        badge.center(),
+                        egui::Align2::CENTER_CENTER,
+                        format!("Copia {}", i + 1),
+                        egui::FontId::proportional(10.5),
+                        CENOTE,
+                    );
+                }
+                let footer = egui::Rect::from_min_max(
+                    egui::pos2(area.left() + PAD, rect.bottom() + 4.0),
+                    area.right_bottom() - Vec2::splat(PAD),
+                );
+                let split = footer.right() - 58.0;
+                let button = at.put(
+                    egui::Rect::from_min_max(footer.min, egui::pos2(split - 4.0, footer.bottom())),
+                    egui::Button::new(format!("Pág. {}", page.index + 1)).selected(selected),
+                );
+                if at
+                    .put(
+                        egui::Rect::from_min_max(egui::pos2(split, footer.top()), footer.max),
+                        egui::Button::new("Ampliar"),
+                    )
+                    .on_hover_text(format!("Ampliar página {}", page.index + 1))
+                    .clicked()
+                {
+                    expand = Some(page.index);
+                }
+                if thumb.clicked() || button.clicked() {
+                    if organizing {
+                        self.draft.focus = Some(page.index);
+                    } else {
+                        page.selected = !selected;
+                        self.draft.current = None;
+                    }
+                }
+            }
+            if organizing && self.page_drag.is_some() {
+                self.page_drag_grid(ui, ctx, &grid, shelf);
+            }
         });
+        if let Some(index) = expand {
+            self.open_detail(ctx, index);
+        }
         ui.add_space(5.0);
         quiet(
             ui,
@@ -604,6 +867,220 @@ impl App {
                 "Marca o desmarca las páginas con un clic."
             },
         );
+    }
+
+    fn detail_modal(&mut self, ctx: &egui::Context) {
+        let Some(index) = self.detail.as_ref().map(|d| d.index) else {
+            return;
+        };
+        let Some(page) = self.draft.pages.iter().find(|p| p.index == index) else {
+            self.detail = None;
+            return;
+        };
+        let (turns, selected) = (page.turns, page.selected);
+        let organizing = self.tool == Some(Tool::Organize);
+        let filtered = !organizing && self.draft.only_marked;
+        let navigation: Vec<usize> = if filtered && let Some(tool) = self.tool {
+            self.edition(tool).visible_ids().collect()
+        } else {
+            self.draft.pages.iter().map(|p| p.index).collect()
+        };
+        let position = navigation.iter().position(|&i| i == index);
+        let previous = position
+            .and_then(|i| i.checked_sub(1))
+            .map(|i| navigation[i]);
+        let next = position.and_then(|i| navigation.get(i + 1)).copied();
+        let dimensions = if self.tool == Some(Tool::Images) {
+            self.draft
+                .page_sizes
+                .get(index)
+                .and_then(|&[w, h]| super::engine::raster_dimensions(w, h, self.draft.dpi).ok())
+        } else {
+            None
+        };
+        let detail = self.detail.as_mut().expect("visible detail");
+        let area = ctx.content_rect();
+        let width = (area.width() - 64.0).clamp(220.0, 980.0);
+        let height = (area.height() - if organizing { 205.0 } else { 171.0 }).max(120.0);
+        let angle = ctx.animate_value_with_time(
+            egui::Id::new(("detail-angle", self.draft.files.first(), index)),
+            turns as f32 * std::f32::consts::FRAC_PI_2,
+            motion::TURN_SECONDS,
+        );
+        let thumb = self.draft.textures.get(index).and_then(Option::as_ref);
+        let image = detail.image.as_ref().and_then(|v| v.as_ref().ok());
+        let ready = self.draft.receiver.is_none();
+        let mut close = false;
+        let mut action = None;
+        let mut jump_focused = false;
+        let modal = egui::Modal::new(egui::Id::new("page-detail")).show(ctx, |ui| {
+            ui.set_width(width);
+            ui.set_max_height(height + 96.0);
+            if let Some(pos) = position.filter(|_| organizing) {
+                ui.heading(format!(
+                    "Posición {} de {} en la copia",
+                    pos + 1,
+                    navigation.len()
+                ));
+                if pos != index {
+                    quiet(ui, format!("Original: pág. {}", index + 1));
+                }
+            } else {
+                ui.heading(format!("Página {}", index + 1));
+            }
+            if let Some((w, h)) = dimensions {
+                quiet(
+                    ui,
+                    format!(
+                        "Salida prevista: {w} × {h} píxeles · {}",
+                        self.draft.format.to_uppercase()
+                    ),
+                );
+            }
+            ui.horizontal_wrapped(|ui| {
+                for (label, target) in [("Anterior", previous), ("Siguiente", next)] {
+                    if ui
+                        .add_enabled(ready && target.is_some(), small_action(label))
+                        .clicked()
+                    {
+                        action = target.map(DetailAction::Navigate);
+                    }
+                }
+                if organizing {
+                    for (label, step) in [("Girar a la izquierda", -1), ("Girar a la derecha", 1)] {
+                        if ui.add_enabled(ready, small_action(label)).clicked() {
+                            action = Some(DetailAction::Rotate(step));
+                        }
+                    }
+                } else if ui
+                    .add_enabled(
+                        ready,
+                        small_action(if selected {
+                            "Quitar de la selección"
+                        } else {
+                            "Incluir en la selección"
+                        }),
+                    )
+                    .clicked()
+                {
+                    action = Some(DetailAction::ToggleSelection);
+                }
+                if ui
+                    .add_enabled(
+                        image.is_some(),
+                        small_action(if detail.zoomed {
+                            "Ajustar a la ventana"
+                        } else {
+                            "Ampliar al doble"
+                        }),
+                    )
+                    .clicked()
+                {
+                    detail.zoomed = !detail.zoomed;
+                }
+                close = ui.add(small_action("Cerrar")).clicked();
+            });
+            if organizing {
+                ui.horizontal(|ui| {
+                    ui.label("Ir a posición");
+                    let field = ui.add_sized(
+                        [62.0, 28.0],
+                        egui::TextEdit::singleline(&mut detail.jump)
+                            .id(egui::Id::new("detail-jump"))
+                            .char_limit(8)
+                            .hint_text("número"),
+                    );
+                    jump_focused = field.has_focus();
+                    let enter =
+                        field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+                    let target = detail
+                        .jump
+                        .trim()
+                        .parse::<usize>()
+                        .ok()
+                        .and_then(|n| n.checked_sub(1))
+                        .and_then(|i| navigation.get(i))
+                        .copied();
+                    if (ui
+                        .add_enabled(ready && target.is_some(), small_action("Ir"))
+                        .clicked()
+                        || ready && enter)
+                        && let Some(target) = target
+                    {
+                        if target == index {
+                            detail.jump.clear();
+                        } else {
+                            action = Some(DetailAction::Navigate(target));
+                        }
+                    }
+                });
+            }
+            ui.separator();
+            match &detail.image {
+                None => quiet(ui, "Cargando vista nítida…"),
+                Some(Err(error)) => quiet(ui, error.clone()),
+                _ => (),
+            }
+            if let Some(texture) = image.or(thumb) {
+                let limit = Vec2::new(width - 16.0, height - 16.0);
+                let size = preview_extent(texture.size_vec2(), limit, angle);
+                egui::ScrollArea::both()
+                    .id_salt(("detail-scroll", index, detail.zoomed))
+                    .max_width(width)
+                    .max_height(height)
+                    .show(ui, |ui| {
+                        let rect = if detail.zoomed {
+                            ui.allocate_exact_size(size * 2.0, egui::Sense::hover()).0
+                        } else {
+                            let (canvas, _) = ui.allocate_exact_size(
+                                Vec2::new(width - 8.0, size.y),
+                                egui::Sense::hover(),
+                            );
+                            egui::Rect::from_center_size(canvas.center(), size)
+                        };
+                        art::image_at_angle(ui.painter(), rect, texture, angle);
+                    });
+            }
+        });
+        if close || modal.should_close() {
+            self.detail = None;
+            self.draft.reveal_page = Some(index);
+            return;
+        }
+        if action.is_none() && ready && !jump_focused {
+            ctx.input(|input| {
+                if input.key_pressed(egui::Key::ArrowLeft) {
+                    action = previous.map(DetailAction::Navigate);
+                } else if input.key_pressed(egui::Key::ArrowRight) {
+                    action = next.map(DetailAction::Navigate);
+                }
+            });
+        }
+        match action {
+            Some(DetailAction::Navigate(target)) => self.open_detail(ctx, target),
+            Some(DetailAction::Rotate(step)) => {
+                self.snapshot();
+                if let Some(page) = self.draft.pages.iter_mut().find(|p| p.index == index) {
+                    page.turns = page.turns.saturating_add(step);
+                    self.draft.focus = Some(index);
+                }
+                self.draft.current = None;
+            }
+            Some(DetailAction::ToggleSelection) => {
+                if let Some(page) = self.draft.pages.iter_mut().find(|p| p.index == index) {
+                    page.selected = !page.selected;
+                }
+                self.draft.current = None;
+                if filtered && selected {
+                    if let Some(target) = next.or(previous) {
+                        self.open_detail(ctx, target);
+                    } else {
+                        self.detail = None;
+                    }
+                }
+            }
+            None => (),
+        }
     }
 
     fn page_toolbar(&mut self, ui: &mut egui::Ui) {
@@ -624,7 +1101,16 @@ impl App {
                     "Mover después",
                     PageAction::Later,
                 ),
-                (position.is_some(), "Girar 90°", PageAction::Rotate),
+                (
+                    position.is_some(),
+                    "Girar a la izquierda",
+                    PageAction::Rotate(-1),
+                ),
+                (
+                    position.is_some(),
+                    "Girar a la derecha",
+                    PageAction::Rotate(1),
+                ),
                 (
                     position.is_some() && self.draft.pages.len() > 1,
                     "Quitar",
@@ -634,7 +1120,9 @@ impl App {
             ] {
                 if ui
                     .add_enabled(
-                        enabled && !self.draft.page_swap.is_some_and(|s| s.moving(ui.ctx())),
+                        enabled
+                            && self.page_drag.is_none()
+                            && !self.draft.page_swap.is_some_and(|s| s.moving(ui.ctx())),
                         small_action(label),
                     )
                     .clicked()
@@ -687,8 +1175,8 @@ impl App {
                         i + 1,
                     ))
                 }
-                PageAction::Rotate => {
-                    self.draft.pages[i].turns = self.draft.pages[i].turns.saturating_add(1)
+                PageAction::Rotate(step) => {
+                    self.draft.pages[i].turns = self.draft.pages[i].turns.saturating_add(step)
                 }
                 PageAction::Remove => {
                     self.draft.pages.remove(i);
@@ -707,31 +1195,9 @@ impl App {
 
     fn options(&mut self, ui: &mut egui::Ui, tool: Tool) {
         if tool == Tool::Images {
-            let mut changed = false;
-            ui.horizontal_wrapped(|ui| {
-                ui.label("Formato");
-                changed |= ui
-                    .selectable_value(&mut self.draft.format, "jpg", "JPG")
-                    .changed();
-                changed |= ui
-                    .selectable_value(&mut self.draft.format, "png", "PNG")
-                    .changed();
-            });
-            ui.horizontal_wrapped(|ui| {
-                changed |= ui
-                    .selectable_value(&mut self.draft.dpi, 150, "150 ppp · Para compartir")
-                    .changed();
-                changed |= ui
-                    .selectable_value(&mut self.draft.dpi, 300, "300 ppp · Más detalle")
-                    .changed();
-            });
-            ui.label("Nombre de la carpeta nueva");
-            changed |= ui
-                .text_edit_singleline(&mut self.draft.folder_name)
-                .changed();
-            if changed {
-                self.draft.current = None;
-            }
+            self.image_options(ui);
+        } else if tool == Tool::Compress {
+            self.compression_options(ui);
         } else if tool == Tool::Ocr {
             let before = self.draft.lang;
             egui::ComboBox::from_label("Idioma del documento")
@@ -780,10 +1246,13 @@ impl App {
                 .on_hover_text("Pliego no reemplaza archivos existentes.");
             if !self.draft.files.is_empty() {
                 let another = tool == Tool::Merge && self.draft.files.len() == 1;
-                let ready = !tool.previews() || current.count > 0;
+                let ready = (!tool.previews() || current.count > 0)
+                    && (tool != Tool::Merge || another || self.merge_ready());
                 let go = egui::Button::new(
                     RichText::new(if another {
                         "Añadir otro PDF"
+                    } else if tool == Tool::Compress {
+                        self.compression_action()
                     } else {
                         tool.action()
                     })
@@ -793,7 +1262,13 @@ impl App {
                 .fill(CENOTE)
                 .min_size(Vec2::new(ui.available_width(), 32.0));
                 if ui
-                    .add_enabled(ready && self.draft.receiver.is_none(), go)
+                    .add_enabled(
+                        ready
+                            && self.draft.receiver.is_none()
+                            && self.page_drag.is_none()
+                            && self.file_drag.is_none(),
+                        go,
+                    )
                     .clicked()
                 {
                     if another {
@@ -806,7 +1281,12 @@ impl App {
             if self.draft.receiver.is_some() {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(&self.draft.busy);
+                    let progress = self.draft.progress.as_ref().and_then(|p| *p.lock().ok()?);
+                    if let Some((page, total)) = progress {
+                        ui.label(format!("Revisando página {page} de {total}…"));
+                    } else {
+                        ui.label(&self.draft.busy);
+                    }
                 });
             }
             if let Some((ok, msg)) = &self.draft.status {
@@ -939,6 +1419,85 @@ mod tests {
     }
 
     #[test]
+    fn source_drag_moves_photo_turns_by_occurrence_and_undoes() {
+        fn center(frame: &egui::FullOutput, label: &str, n: usize) -> egui::Pos2 {
+            let mut labels = Vec::new();
+            for shape in &frame.shapes {
+                texts(&shape.shape, &mut labels);
+            }
+            labels
+                .iter()
+                .filter(|(s, _)| s == label)
+                .nth(n)
+                .unwrap_or_else(|| panic!("Falta {label}"))
+                .1
+                .center()
+        }
+        for tool in [Tool::Merge, Tool::Photos] {
+            let ctx = egui::Context::default();
+            let a = PathBuf::from("entrada-a");
+            let b = PathBuf::from("entrada-b");
+            let mut app = App {
+                tool: Some(tool),
+                draft: super::super::Draft {
+                    files: vec![a.clone(), a.clone(), b.clone()],
+                    photo_turns: vec![1, 3, 0],
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let mut time = 0.0;
+            let mut render = |app: &mut App, events| {
+                time += 0.08;
+                ctx.run(
+                    egui::RawInput {
+                        time: Some(time),
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            Vec2::new(920.0, 720.0),
+                        )),
+                        events,
+                        ..Default::default()
+                    },
+                    |ctx| {
+                        egui::CentralPanel::default().show(ctx, |ui| app.work(ui, ctx));
+                    },
+                )
+            };
+            let button = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                pressed,
+                button: egui::PointerButton::Primary,
+                modifiers: egui::Modifiers::NONE,
+            };
+            let _ = render(&mut app, vec![]);
+            let frame = render(&mut app, vec![]);
+            let first = center(&frame, "entrada-a", 0);
+            let third = center(&frame, "entrada-b", 0) + Vec2::new(0.0, 27.0);
+            let _ = render(&mut app, vec![egui::Event::PointerMoved(first)]);
+            let _ = render(&mut app, vec![button(first, true)]);
+            let frame = render(&mut app, vec![egui::Event::PointerMoved(third)]);
+            center(&frame, "Posición 3", 0);
+            assert_eq!(app.draft.files, [a.clone(), a.clone(), b.clone()]);
+            assert_eq!(app.file_drag, Some(0));
+            let _ = render(&mut app, vec![button(third, false)]);
+            assert_eq!(app.draft.files, [a.clone(), b.clone(), a.clone()]);
+            if tool == Tool::Photos {
+                assert_eq!(app.draft.photo_turns, [3, 0, 1]);
+            }
+            for _ in 0..5 {
+                let _ = render(&mut app, vec![]);
+            }
+            let undo = center(&render(&mut app, vec![]), "Deshacer movimiento", 0);
+            let _ = render(&mut app, vec![egui::Event::PointerMoved(undo)]);
+            let _ = render(&mut app, vec![button(undo, true)]);
+            let _ = render(&mut app, vec![button(undo, false)]);
+            assert_eq!(app.draft.files, [a.clone(), a, b]);
+            assert_eq!(app.draft.photo_turns, [1, 3, 0]);
+        }
+    }
+
+    #[test]
     fn page_move_across_rows_animates_to_the_new_slot_and_undoes() {
         fn find(frame: &egui::FullOutput, label: &str) -> egui::Pos2 {
             let mut drawn = Vec::new();
@@ -953,12 +1512,12 @@ mod tests {
                 .center()
         }
         let ctx = egui::Context::default();
-        // 560 px puts the fifth thumbnail in the next row in the working panel.
+        // The large tiles put the third thumbnail in the next row at 560 px.
         let mut app = App {
             tool: Some(Tool::Organize),
             draft: super::super::Draft {
                 files: vec![PathBuf::from("original.pdf")],
-                focus: Some(3),
+                focus: Some(1),
                 ..Default::default()
             },
             ..App::default()
@@ -988,8 +1547,8 @@ mod tests {
         };
         let _ = render(0.0, vec![]);
         let start = render(0.1, vec![]);
-        let top = find(&start, "Pág. 4");
-        let next = find(&start, "Pág. 5");
+        let top = find(&start, "Pág. 2");
+        let next = find(&start, "Pág. 3");
         assert!(next.y > top.y + 100.0 && next.x < top.x);
         let move_page = find(&start, "Mover después");
         let click = |pos, pressed| egui::Event::PointerButton {
@@ -998,28 +1557,131 @@ mod tests {
             pressed,
             modifiers: egui::Modifiers::NONE,
         };
-        let _ = render(
-            0.20,
-            vec![egui::Event::PointerMoved(move_page), click(move_page, true)],
-        );
+        let _ = render(0.17, vec![egui::Event::PointerMoved(move_page)]);
+        let _ = render(0.20, vec![click(move_page, true)]);
         let _ = render(0.22, vec![click(move_page, false)]);
-        let moving = find(&render(0.29, vec![]), "Pág. 4");
+        let moving = find(&render(0.29, vec![]), "Pág. 2");
         assert!(moving.y > top.y && moving.y < next.y && moving.x > next.x && moving.x < top.x);
         let finished = render(0.70, vec![]);
-        assert!(find(&finished, "Pág. 4").distance(next) < 1.0);
+        assert!(find(&finished, "Pág. 2").distance(next) < 1.0);
         let undo = find(&finished, "Deshacer");
-        let _ = render(
-            0.80,
-            vec![egui::Event::PointerMoved(undo), click(undo, true)],
-        );
+        let _ = render(0.77, vec![egui::Event::PointerMoved(undo)]);
+        let _ = render(0.80, vec![click(undo, true)]);
         let _ = render(0.82, vec![click(undo, false)]);
-        let back = find(&render(0.89, vec![]), "Pág. 4");
+        let back = find(&render(0.89, vec![]), "Pág. 2");
         assert!(back.y > top.y && back.y < next.y);
-        assert!(find(&render(1.6, vec![]), "Pág. 4").distance(top) < 1.0);
+        let restored = find(&render(1.6, vec![]), "Pág. 2");
+        assert!(restored.distance(top) < 1.0, "{restored:?} vs {top:?}");
         assert_eq!(
             app.draft.pages.iter().map(|p| p.index).collect::<Vec<_>>(),
             [0, 1, 2, 3, 4]
         );
+    }
+
+    #[test]
+    fn dragging_a_sheet_inserts_across_rows_and_undo_restores_the_draft() {
+        fn center(frame: &egui::FullOutput, label: &str) -> egui::Pos2 {
+            let mut labels = Vec::new();
+            for shape in &frame.shapes {
+                texts(&shape.shape, &mut labels);
+            }
+            labels
+                .iter()
+                .find(|(s, _)| s == label)
+                .unwrap_or_else(|| panic!("Falta {label}"))
+                .1
+                .center()
+        }
+        fn order(app: &App) -> Vec<usize> {
+            app.draft.pages.iter().map(|p| p.index).collect()
+        }
+        let ctx = egui::Context::default();
+        let mut app = App {
+            tool: Some(Tool::Organize),
+            draft: super::super::Draft {
+                files: vec![PathBuf::from("original.pdf")],
+                focus: Some(1),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        app.draft.pages = (0..5)
+            .map(|index| Page {
+                index,
+                turns: if index == 0 { 1 } else { 0 },
+                selected: false,
+            })
+            .collect();
+        let mut time = 0.0;
+        let mut render = |app: &mut App, events| {
+            time += 0.08;
+            ctx.run(
+                egui::RawInput {
+                    time: Some(time),
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        Vec2::new(560.0, 1040.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| app.work(ui, ctx));
+                },
+            )
+        };
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            pressed,
+            button: egui::PointerButton::Primary,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let _ = render(&mut app, vec![]);
+        let frame = render(&mut app, vec![]);
+        let first = center(&frame, "1");
+        let fourth = center(&frame, "4") + Vec2::new(35.0, 0.0);
+        assert!(fourth.y > first.y + 100.0);
+        for cancel in [true, false] {
+            let _ = render(&mut app, vec![egui::Event::PointerMoved(first)]);
+            let _ = render(&mut app, vec![button(first, true)]);
+            let hovering = render(&mut app, vec![egui::Event::PointerMoved(fourth)]);
+            center(&hovering, "Posición 4");
+            assert_eq!(app.page_drag, Some(0));
+            assert_eq!(order(&app), [0, 1, 2, 3, 4]);
+            assert!(app.draft.history.is_empty());
+            if cancel {
+                let _ = render(
+                    &mut app,
+                    vec![egui::Event::Key {
+                        key: egui::Key::Escape,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers: egui::Modifiers::NONE,
+                    }],
+                );
+            }
+            let _ = render(&mut app, vec![button(fourth, false)]);
+            assert!(app.page_drag.is_none());
+            if cancel {
+                assert_eq!(order(&app), [0, 1, 2, 3, 4]);
+                assert_eq!(app.draft.focus, Some(1));
+            }
+        }
+        assert_eq!(order(&app), [1, 2, 3, 0, 4]);
+        assert_eq!(app.draft.pages[3].turns, 1);
+        assert_eq!(app.draft.focus, Some(0));
+        assert_eq!(app.draft.history.len(), 1);
+        for _ in 0..5 {
+            let _ = render(&mut app, vec![]);
+        }
+        let undo = center(&render(&mut app, vec![]), "Deshacer");
+        let _ = render(&mut app, vec![egui::Event::PointerMoved(undo)]);
+        let _ = render(&mut app, vec![button(undo, true)]);
+        let _ = render(&mut app, vec![button(undo, false)]);
+        assert_eq!(order(&app), [0, 1, 2, 3, 4]);
+        assert_eq!(app.draft.focus, Some(1));
+        assert!(app.draft.history.is_empty());
     }
 
     #[test]
@@ -1144,6 +1806,199 @@ mod tests {
     }
 
     #[test]
+    fn filtro_de_imagenes_muestra_solo_las_paginas_marcadas() {
+        let ctx = egui::Context::default();
+        let mut app = App {
+            tool: Some(Tool::Images),
+            ..Default::default()
+        };
+        app.draft.only_marked = true;
+        app.draft.pages = (0..4)
+            .map(|index| Page {
+                index,
+                turns: 0,
+                selected: index == 1 || index == 3,
+            })
+            .collect();
+        let frame = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(560.0, 760.0),
+                )),
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| app.pages_card(ui, ctx, Tool::Images));
+            },
+        );
+        let mut labels = Vec::new();
+        for shape in &frame.shapes {
+            texts(&shape.shape, &mut labels);
+        }
+        assert!(labels.iter().any(|(label, _)| label == "Pág. 2"));
+        assert!(labels.iter().any(|(label, _)| label == "Pág. 4"));
+        assert!(!labels.iter().any(|(label, _)| label == "Pág. 1"));
+        assert!(!labels.iter().any(|(label, _)| label == "Pág. 3"));
+    }
+
+    #[test]
+    fn visor_navega_con_flechas_sin_mover_el_foco_de_edicion() {
+        let ctx = egui::Context::default();
+        let mut app = App {
+            tool: Some(Tool::Organize),
+            detail: Some(super::super::Detail {
+                index: 0,
+                image: Some(Err("sin preview de prueba".into())),
+                zoomed: false,
+                jump: String::new(),
+            }),
+            ..Default::default()
+        };
+        app.draft.files.push(PathBuf::from("original.pdf"));
+        app.draft.pages = (0..3)
+            .map(|index| Page {
+                index,
+                turns: 0,
+                selected: true,
+            })
+            .collect();
+        app.draft.focus = Some(0);
+        let frame = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                Vec2::new(720.0, 640.0),
+            )),
+            events: vec![egui::Event::Key {
+                key: egui::Key::ArrowRight,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            ..Default::default()
+        };
+        let _ = ctx.run(frame, |ctx| app.detail_modal(ctx));
+        assert_eq!(app.detail.as_ref().map(|d| d.index), Some(1));
+        assert_eq!(
+            app.draft.focus,
+            Some(0),
+            "la navegación no debe cambiar el foco"
+        );
+    }
+
+    #[test]
+    fn visor_salta_a_una_posicion_reordenada_sin_editar_y_vuelve_a_la_hoja() {
+        let ctx = egui::Context::default();
+        let mut app = App {
+            tool: Some(Tool::Organize),
+            detail: Some(super::super::Detail {
+                index: 0,
+                image: Some(Err("sin preview de prueba".into())),
+                zoomed: true,
+                jump: "90".into(),
+            }),
+            ..Default::default()
+        };
+        app.draft.files.push(PathBuf::from("original.pdf"));
+        app.draft.pages = (0..100)
+            .map(|index| Page {
+                index,
+                turns: 0,
+                selected: false,
+            })
+            .collect();
+        app.draft.pages.swap(2, 89);
+        app.draft.focus = Some(5);
+        let input = |events| egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                Vec2::new(560.0, 480.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let key = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let _ = ctx.run(input(vec![]), |ctx| app.detail_modal(ctx));
+        ctx.memory_mut(|mem| mem.request_focus(egui::Id::new("detail-jump")));
+        let _ = ctx.run(input(vec![key(egui::Key::ArrowRight)]), |ctx| {
+            app.detail_modal(ctx)
+        });
+        assert_eq!(app.detail.as_ref().unwrap().index, 0);
+        let _ = ctx.run(input(vec![key(egui::Key::Enter)]), |ctx| {
+            app.detail_modal(ctx)
+        });
+        let detail = app.detail.as_ref().unwrap();
+        assert_eq!(detail.index, 2);
+        assert!(detail.zoomed);
+        assert_eq!(app.draft.focus, Some(5));
+        assert!(app.draft.history.is_empty());
+        let _ = ctx.run(input(vec![key(egui::Key::Escape)]), |ctx| {
+            app.detail_modal(ctx)
+        });
+        assert!(app.detail.is_none());
+        assert_eq!(app.draft.reveal_page, Some(2));
+    }
+
+    #[test]
+    fn cerrar_visor_pide_revelar_la_misma_hoja_al_volver() {
+        let ctx = egui::Context::default();
+        let mut app = App {
+            tool: Some(Tool::Extract),
+            detail: Some(super::super::Detail {
+                index: 2,
+                image: Some(Err("sin preview de prueba".into())),
+                zoomed: false,
+                jump: String::new(),
+            }),
+            ..Default::default()
+        };
+        app.draft.pages = (0..4)
+            .map(|index| Page {
+                index,
+                turns: 0,
+                selected: true,
+            })
+            .collect();
+        // Register the modal layer before delivering the user's next key.
+        let _ = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(640.0, 520.0),
+                )),
+                ..Default::default()
+            },
+            |ctx| app.detail_modal(ctx),
+        );
+        let _ = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(640.0, 520.0),
+                )),
+                events: vec![egui::Event::Key {
+                    key: egui::Key::Escape,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                ..Default::default()
+            },
+            |ctx| app.detail_modal(ctx),
+        );
+        assert!(app.detail.is_none());
+        assert_eq!(app.draft.reveal_page, Some(2));
+    }
+
+    #[test]
     fn seven_tools_show_copy_protection_without_horizontal_overflow() {
         for width in [560.0_f32, 1000.0] {
             for tool in [
@@ -1197,7 +2052,11 @@ mod tests {
                         tool.title(),
                         "El original no se modifica.",
                         if filled {
-                            tool.action()
+                            if tool == Tool::Compress {
+                                app.compression_action()
+                            } else {
+                                tool.action()
+                            }
                         } else {
                             tool.choose(false)
                         },
