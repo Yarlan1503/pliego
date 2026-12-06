@@ -2,6 +2,11 @@
 
 [← Volver al README](README.md)
 
+## 2.0.1 — Una sola portada, iconos en SVG
+
+- La portada reúne las ocho herramientas en una sola cuadrícula adaptable. Sus tarjetas vuelven a mostrar el nombre y la descripción; el resto de los botones sigue sin texto.
+- El logotipo y los iconos tienen fuentes SVG. Las variantes que necesita el sistema se generan a partir de ellas.
+
 ## 2.0.0 — Tamaño de hoja y botones con iconos
 
 - **Tamaño de hoja** ajusta todo el PDF a A4, A3, A5, Carta, Legal o a medidas personalizadas, con comparación por hoja y exportación a una copia independiente.

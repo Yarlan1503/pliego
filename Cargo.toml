@@ -1,6 +1,6 @@
 [package]
 name = "pliego"
-version = "2.0.0"
+version = "2.0.1"
 edition = "2024"
 description = "Herramientas PDF locales de escritorio"
 
@@ -10,6 +10,9 @@ pdfium-render = { version = "=0.9.6", default-features = false, features = ["pdf
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 lopdf = { version = "0.48", default-features = false }
 tempfile = "3"
+
+[build-dependencies]
+resvg = { version = "0.50.0", default-features = false }
 
 [target.'cfg(not(windows))'.dependencies]
 eframe = { version = "0.33.3", default-features = false, features = ["accesskit", "default_fonts", "glow", "wayland", "x11"] }

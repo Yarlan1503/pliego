@@ -31,7 +31,7 @@ Un comprobante y su anexo tienen que viajar juntos. Un escaneo llegó de cabeza.
 | **PDF a imágenes** | Exporta las páginas elegidas como JPG o PNG en una carpeta nueva. |
 | **Reconocer texto** | Añade a un escaneo una capa de texto que puedes buscar y copiar, en español, inglés o ambos. |
 
-Los botones de Pliego 2 muestran solo iconos. Deja el puntero quieto sobre uno para ver qué hace. Si ya lo tienes abierto, prueba [cambiar el tamaño de hoja](docs/uso.md#cambiar-el-tamaño-de-hoja) o [juntar dos PDF](docs/uso.md#juntar-dos-pdf).
+La portada reúne las ocho herramientas en una cuadrícula adaptable, con icono, nombre y descripción en cada tarjeta. Los demás botones muestran solo iconos: deja el puntero quieto sobre uno para ver qué hace. Prueba [cambiar el tamaño de hoja](docs/uso.md#cambiar-el-tamaño-de-hoja) o [juntar dos PDF](docs/uso.md#juntar-dos-pdf).
 
 ## Descargar Pliego
 

@@ -6,7 +6,7 @@ No hace falta aprender una interfaz distinta para cada tarea. El **archivo de or
 
 Si vuelves a **Todas las herramientas**, puedes retomar el trabajo mientras Pliego siga abierto. Cerrar la aplicación no conserva los borradores; una copia que ya guardaste sí queda en el disco.
 
-Los botones muestran solo iconos. Detén el puntero sobre un botón durante aproximadamente medio segundo para ver el nombre de la acción. Con el teclado, usa `Tab` para avanzar, `F1` para ver la ayuda del botón enfocado y `Enter` o `Espacio` para activarlo. Los nombres en negrita que indica esta guía son los de esa ayuda, no texto impreso en el botón.
+En la portada, las tarjetas de herramientas muestran su nombre y una descripción. Los demás botones muestran solo iconos: detén el puntero unos 500 ms para ver la acción. Con el teclado, usa `Tab` para avanzar, `F1` para ver la ayuda del botón de icono y `Enter` o `Espacio` para activarlo.
 
 ## Juntar dos PDF
 

@@ -80,7 +80,7 @@ try {
     Remove-Item -LiteralPath "$payload\PliegoPruebas.exe"
 
     $output = Join-Path $repo "dist\Pliego-$version-Windows-x64.exe"
-    magick 'assets/pliego.png' -define icon:auto-resize=256,128,64,48,32,16 "$work\pliego.ico"
+    magick -background none -density 192 'assets/pliego.svg' -resize 256x256 -define icon:auto-resize=256,128,64,48,32,16 "$work\pliego.ico"
     $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
     & $nsis /WX "/DOUTPUT=$output" "/DPAYLOAD=$payload" "/DAPP_ICON=$work\pliego.ico" "/DVERSION=$version" 'scripts/pliego-portable.nsi'
 

@@ -1,6 +1,6 @@
-//! Native vector artwork for Primera luz. Coordinates are in a 24 point grid.
+//! SVG artwork, icon controls and tool cards for Primera luz.
 use super::{AGUA, CENOTE, PAPEL, Tool};
-use eframe::egui::{self, Color32, Painter, Pos2, Rect, Shape, Stroke, Vec2};
+use eframe::egui::{self, Color32, Painter, Pos2, Rect, Stroke, Vec2};
 
 const EDGE: Color32 = Color32::from_rgb(198, 207, 194);
 
@@ -27,7 +27,6 @@ pub(super) enum Icon {
     Go,
     SelectAll,
     SelectNone,
-    Resize,
     Document,
 }
 
@@ -187,305 +186,184 @@ impl egui::Widget for IconAction {
     }
 }
 
-fn paint_icon(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
-    let lines: &[&[(f32, f32)]] = match icon {
-        Icon::ArrowLeft => &[
-            &[(17., 5.), (7., 12.), (17., 19.)],
-            &[(7., 12.), (21., 12.)],
-        ],
-        Icon::ArrowRight => &[&[(7., 5.), (17., 12.), (7., 19.)], &[(3., 12.), (17., 12.)]],
-        Icon::Close => &[&[(6., 6.), (18., 18.)], &[(18., 6.), (6., 18.)]],
-        Icon::Home => &[
-            &[(3., 11.), (12., 4.), (21., 11.)],
-            &[(6., 10.), (6., 20.), (18., 20.), (18., 10.)],
-        ],
-        Icon::Open | Icon::Document => &[
-            &[
-                (6., 3.),
-                (15., 3.),
-                (19., 7.),
-                (19., 21.),
-                (5., 21.),
-                (5., 3.),
-            ],
-            &[(14., 3.), (14., 8.), (19., 8.)],
-        ],
-        Icon::Add => &[&[(12., 4.), (12., 20.)], &[(4., 12.), (20., 12.)]],
-        Icon::Save => &[
-            &[(5., 3.), (19., 3.), (19., 21.), (5., 21.), (5., 3.)],
-            &[(8., 3.), (8., 10.), (16., 10.), (16., 3.)],
-            &[(8., 16.), (16., 16.)],
-        ],
-        Icon::Search => &[
-            &[(14., 14.), (21., 21.)],
-            &[
-                (10., 3.),
-                (14., 4.),
-                (17., 7.),
-                (18., 11.),
-                (16., 15.),
-                (12., 17.),
-                (8., 16.),
-                (5., 13.),
-                (4., 9.),
-                (6., 5.),
-                (10., 3.),
-            ],
-        ],
-        Icon::SelectAll => &[&[(4., 12.), (9., 17.), (20., 6.)]],
-        Icon::SelectNone => &[&[(5., 5.), (19., 19.)], &[(19., 5.), (5., 19.)]],
-        Icon::ZoomIn => &[
-            &[(14., 14.), (21., 21.)],
-            &[
-                (10., 3.),
-                (14., 4.),
-                (17., 7.),
-                (18., 11.),
-                (16., 15.),
-                (12., 17.),
-                (8., 16.),
-                (5., 13.),
-                (4., 9.),
-                (6., 5.),
-                (10., 3.),
-            ],
-            &[(11., 6.), (11., 12.)],
-            &[(8., 9.), (14., 9.)],
-        ],
-        Icon::ZoomOut => &[
-            &[(14., 14.), (21., 21.)],
-            &[
-                (10., 3.),
-                (14., 4.),
-                (17., 7.),
-                (18., 11.),
-                (16., 15.),
-                (12., 17.),
-                (8., 16.),
-                (5., 13.),
-                (4., 9.),
-                (6., 5.),
-                (10., 3.),
-            ],
-            &[(8., 9.), (14., 9.)],
-        ],
-        Icon::RotateLeft => &[
-            &[(8., 7.), (4., 11.), (8., 15.)],
-            &[
-                (5., 11.),
-                (14., 6.),
-                (19., 9.),
-                (19., 15.),
-                (15., 19.),
-                (9., 19.),
-            ],
-        ],
-        Icon::RotateRight => &[
-            &[(16., 7.), (20., 11.), (16., 15.)],
-            &[
-                (19., 11.),
-                (10., 6.),
-                (5., 9.),
-                (5., 15.),
-                (9., 19.),
-                (15., 19.),
-            ],
-        ],
-        Icon::MoveUp => &[
-            &[(12., 4.), (6., 10.)],
-            &[(12., 4.), (18., 10.)],
-            &[(12., 4.), (12., 20.)],
-        ],
-        Icon::MoveDown => &[
-            &[(12., 20.), (6., 14.)],
-            &[(12., 20.), (18., 14.)],
-            &[(12., 4.), (12., 20.)],
-        ],
-        Icon::Remove => &[&[(4., 12.), (20., 12.)]],
-        Icon::Undo => &[
-            &[(8., 6.), (4., 10.), (8., 14.)],
-            &[(5., 10.), (14., 7.), (20., 10.), (20., 16.), (16., 19.)],
-        ],
-        Icon::Redo => &[
-            &[(16., 6.), (20., 10.), (16., 14.)],
-            &[(19., 10.), (10., 7.), (4., 10.), (4., 16.), (8., 19.)],
-        ],
-        Icon::Refresh => &[
-            &[(18., 8.), (18., 4.), (14., 8.)],
-            &[
-                (18., 7.),
-                (13., 4.),
-                (7., 6.),
-                (4., 12.),
-                (6., 18.),
-                (12., 20.),
-                (18., 17.),
-            ],
-        ],
-        Icon::Go => &[
-            &[(4., 12.), (20., 12.)],
-            &[(14., 6.), (20., 12.), (14., 18.)],
-        ],
-        Icon::Resize => &[
-            &[(8., 3.), (21., 3.), (21., 16.), (8., 16.), (8., 3.)],
-            &[(3., 4.), (3., 15.)],
-            &[(1.5, 6.), (3., 4.), (4.5, 6.)],
-            &[(1.5, 13.), (3., 15.), (4.5, 13.)],
-            &[(8., 21.), (21., 21.)],
-            &[(10., 19.), (8., 21.), (10., 23.)],
-            &[(19., 19.), (21., 21.), (19., 23.)],
-        ],
+// Display masks produced by build.rs from the authored SVGs. Upload each
+// texture once per egui context; tinting does not require new textures.
+type Mask = (&'static str, &'static [u8; 96 * 96]);
+macro_rules! svg {
+    ($name:literal) => {
+        (
+            $name,
+            include_bytes!(concat!(env!("OUT_DIR"), "/svg/", $name, ".alpha")),
+        )
     };
-    glyph(p, rect, lines, color);
 }
+
+fn paint_svg(p: &Painter, rect: Rect, (name, alpha): Mask, ink: Color32) {
+    let key = egui::Id::new(("pliego-svg", name));
+    let ctx = p.ctx();
+    let texture = ctx.data(|data| data.get_temp::<egui::TextureHandle>(key));
+    let texture = texture.unwrap_or_else(|| {
+        let pixels = alpha
+            .iter()
+            .copied()
+            .map(Color32::from_white_alpha)
+            .collect();
+        let tex = ctx.load_texture(
+            name,
+            egui::ColorImage::new([96, 96], pixels),
+            egui::TextureOptions::LINEAR,
+        );
+        ctx.data_mut(|data| data.insert_temp(key, tex.clone()));
+        tex
+    });
+    p.image(
+        texture.id(),
+        rect,
+        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+        ink,
+    );
+}
+
+fn paint_icon(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
+    let mask: Mask = match icon {
+        Icon::ArrowLeft => svg!("arrow-left"),
+        Icon::ArrowRight => svg!("arrow-right"),
+        Icon::Close => svg!("close"),
+        Icon::Home => svg!("home"),
+        Icon::Open | Icon::Document => svg!("open"),
+        Icon::Add => svg!("add"),
+        Icon::Save => svg!("save"),
+        Icon::Search => svg!("search"),
+        Icon::SelectAll => svg!("select-all"),
+        Icon::SelectNone => svg!("select-none"),
+        Icon::ZoomIn => svg!("zoom-in"),
+        Icon::ZoomOut => svg!("zoom-out"),
+        Icon::RotateLeft => svg!("rotate-left"),
+        Icon::RotateRight => svg!("rotate-right"),
+        Icon::MoveUp => svg!("move-up"),
+        Icon::MoveDown => svg!("move-down"),
+        Icon::Remove => svg!("remove"),
+        Icon::Undo => svg!("undo"),
+        Icon::Redo => svg!("redo"),
+        Icon::Refresh => svg!("refresh"),
+        Icon::Go => svg!("go"),
+    };
+    paint_svg(p, rect, mask, color);
+}
+
 pub(super) const QUIET: Color32 = Color32::from_rgb(72, 96, 88);
 
 pub(super) fn badge() -> egui::IconData {
-    let bitmap = image::load_from_memory(include_bytes!("../assets/pliego.png"))
-        .expect("validated bundled Pliego logo")
-        .into_rgba8();
-    let (width, height) = bitmap.dimensions();
+    let rgba: &[u8; 128 * 128 * 4] = include_bytes!(concat!(env!("OUT_DIR"), "/svg/pliego.rgba"));
     egui::IconData {
-        rgba: bitmap.into_raw(),
-        width,
-        height,
-    }
-}
-
-fn glyph(p: &Painter, rect: Rect, strokes: &[&[(f32, f32)]], color: Color32) {
-    let unit = rect.width() / 24.0;
-    let point = |(x, y): (f32, f32)| rect.min + Vec2::new(x * unit, y * unit);
-    let pen = Stroke::new(1.7 * unit, color);
-    for line in strokes {
-        p.add(Shape::line(line.iter().copied().map(point).collect(), pen));
-        if let Some(&first) = line.first() {
-            p.circle_filled(point(first), pen.width / 2.0, color);
-        }
-        if let Some(&last) = line.last() {
-            p.circle_filled(point(last), pen.width / 2.0, color);
-        }
+        rgba: rgba.to_vec(),
+        width: 128,
+        height: 128,
     }
 }
 
 pub(super) fn tick(p: &Painter, rect: Rect, color: Color32) {
-    glyph(p, rect, &[&[(5., 12.), (10., 17.), (20., 7.)]], color);
+    paint_svg(p, rect, svg!("tick"), color);
 }
 
 pub(super) fn symbol(p: &Painter, rect: Rect, tool: Tool) {
-    let lines: &[&[(f32, f32)]] = match tool {
-        Tool::Resize => return icon_symbol(p, rect, Icon::Resize),
-        Tool::Merge => &[
-            &[(3., 3.), (10., 3.), (10., 10.), (3., 10.), (3., 3.)],
-            &[(14., 3.), (21., 3.), (21., 10.), (14., 10.), (14., 3.)],
-            &[(6.5, 10.), (6.5, 13.), (17.5, 13.), (17.5, 10.)],
-            &[(12., 13.), (12., 21.)],
-            &[(9., 18.), (12., 21.), (15., 18.)],
-        ],
-        Tool::Compress => &[
-            &[(4., 9.), (4., 4.), (9., 4.)],
-            &[(15., 4.), (20., 4.), (20., 9.)],
-            &[(4., 15.), (4., 20.), (9., 20.)],
-            &[(15., 20.), (20., 20.), (20., 15.)],
-            &[(4.5, 4.5), (9., 9.)],
-            &[(19.5, 4.5), (15., 9.)],
-            &[(4.5, 19.5), (9., 15.)],
-            &[(19.5, 19.5), (15., 15.)],
-        ],
-        Tool::Organize => &[
-            &[(3., 4.), (10., 4.), (10., 11.), (3., 11.), (3., 4.)],
-            &[(14., 4.), (21., 4.), (21., 11.), (14., 11.), (14., 4.)],
-            &[(4., 18.), (20., 18.)],
-            &[(7., 15.), (4., 18.), (7., 21.)],
-            &[(17., 15.), (20., 18.), (17., 21.)],
-        ],
-        Tool::Extract => &[
-            &[(13., 3.), (5., 3.), (5., 21.), (19., 21.), (19., 15.)],
-            &[(10., 14.), (20., 4.)],
-            &[(15., 4.), (20., 4.), (20., 9.)],
-        ],
-        Tool::Photos => &[
-            &[(2., 6.), (9., 6.), (9., 16.), (2., 16.), (2., 6.)],
-            &[(3.5, 14.), (6., 11.), (8., 13.5)],
-            &[(10.5, 11.), (15., 11.)],
-            &[(13., 9.), (15., 11.), (13., 13.)],
-            &[
-                (16., 6.),
-                (19., 6.),
-                (22., 9.),
-                (22., 18.),
-                (16., 18.),
-                (16., 15.),
-            ],
-            &[(19., 6.), (19., 9.), (22., 9.)],
-        ],
-        Tool::Images => &[
-            &[(2., 6.), (6., 6.), (9., 9.), (9., 18.), (2., 18.), (2., 6.)],
-            &[(6., 6.), (6., 9.), (9., 9.)],
-            &[(10.5, 11.), (15., 11.)],
-            &[(13., 9.), (15., 11.), (13., 13.)],
-            &[(16., 9.), (22., 9.), (22., 19.), (16., 19.), (16., 15.)],
-            &[(17., 17.), (19., 14.), (21., 17.)],
-        ],
-        Tool::Ocr => &[
-            &[(3., 8.), (3., 4.), (7., 4.)],
-            &[(17., 4.), (21., 4.), (21., 8.)],
-            &[(3., 16.), (3., 20.), (7., 20.)],
-            &[(17., 20.), (21., 20.), (21., 16.)],
-            &[(8., 10.5), (8., 9.), (16., 9.), (16., 10.5)],
-            &[(12., 9.), (12., 16.)],
-        ],
+    let mask: Mask = match tool {
+        Tool::Merge => svg!("tool-merge"),
+        Tool::Compress => svg!("tool-compress"),
+        Tool::Organize => svg!("tool-organize"),
+        Tool::Extract => svg!("tool-extract"),
+        Tool::Resize => svg!("resize"),
+        Tool::Photos => svg!("tool-photos"),
+        Tool::Images => svg!("tool-images"),
+        Tool::Ocr => svg!("tool-ocr"),
     };
-    glyph(p, rect, lines, CENOTE);
+    paint_svg(p, rect, mask, CENOTE);
 }
 
-pub(super) fn icon_symbol(p: &Painter, rect: Rect, icon: Icon) {
-    paint_icon(p, rect, icon, CENOTE);
+/// A clickable, labeled exception to the icon-only actions in the workbench.
+pub(super) struct Card {
+    pub tool: Tool,
+    title: std::sync::Arc<egui::Galley>,
+    description: std::sync::Arc<egui::Galley>,
 }
 
-pub(super) fn card(ui: &mut egui::Ui, tool: Tool, width: f32) -> egui::Response {
-    configure_tooltips(ui.ctx());
-    let (rect, response) =
-        ui.allocate_exact_size(Vec2::new(width, width * (2.0 / 3.0)), egui::Sense::click());
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), tool.title())
-    });
-    if ui.is_rect_visible(rect) {
-        let p = ui.painter_at(rect);
-        let active = response.hovered() || response.has_focus();
-        let t = ui
-            .ctx()
-            .animate_bool_with_time(response.id.with("hover"), active, 0.12);
-        p.rect(
-            rect.shrink(0.8),
-            9,
-            blend(PAPEL, Color32::from_rgb(232, 244, 236), t),
-            Stroke::new(
-                if response.has_focus() {
-                    2.0_f32
-                } else {
-                    1.0_f32
-                },
-                blend(EDGE, CENOTE, t),
-            ),
-            egui::StrokeKind::Inside,
+impl Card {
+    const PAD: f32 = 12.0;
+    const BADGE: f32 = 33.0;
+    const GAP: f32 = 7.0;
+    const TEXT_GAP: f32 = 3.0;
+
+    pub fn new(ui: &egui::Ui, tool: Tool, width: f32) -> Self {
+        let text_width = (width - Self::PAD * 2.0).max(1.0);
+        let title = ui.painter().layout(
+            tool.title().into(),
+            egui::FontId::proportional(15.5),
+            super::TINTA,
+            text_width,
         );
-        let center = rect.center();
-        let badge = (rect.height() * 0.76).clamp(1.0, 54.0);
-        p.rect_filled(
-            Rect::from_center_size(center, Vec2::splat(badge)),
-            8,
-            blend(Color32::from_rgb(234, 242, 235), AGUA, t),
+        let description = ui.painter().layout(
+            tool.description().into(),
+            egui::FontId::proportional(12.5),
+            QUIET,
+            text_width,
         );
-        symbol(
-            &p,
-            Rect::from_center_size(center, Vec2::splat(badge * 0.66)),
+        Self {
             tool,
-        );
+            title,
+            description,
+        }
     }
-    action_hint(
-        response,
-        format!("{}\n{}", tool.title(), tool.description()),
-    )
+
+    pub fn height(&self) -> f32 {
+        Self::PAD * 2.0
+            + Self::BADGE
+            + Self::GAP
+            + self.title.size().y
+            + Self::TEXT_GAP
+            + self.description.size().y
+    }
+
+    pub fn show(&self, ui: &mut egui::Ui, width: f32, height: f32) -> egui::Response {
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(width, height), egui::Sense::click());
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::WidgetType::Button,
+                response.enabled(),
+                self.tool.title(),
+            )
+        });
+        if ui.is_rect_visible(rect) {
+            let p = ui.painter_at(rect);
+            let active = response.hovered() || response.has_focus();
+            let t = ui
+                .ctx()
+                .animate_bool_with_time(response.id.with("hover"), active, 0.12);
+            p.rect(
+                rect.shrink(0.8),
+                9,
+                blend(PAPEL, Color32::from_rgb(232, 244, 236), t),
+                Stroke::new(
+                    if response.has_focus() {
+                        2.0_f32
+                    } else {
+                        1.0_f32
+                    },
+                    blend(EDGE, CENOTE, t),
+                ),
+                egui::StrokeKind::Inside,
+            );
+            let badge =
+                Rect::from_min_size(rect.min + Vec2::splat(Self::PAD), Vec2::splat(Self::BADGE));
+            p.rect_filled(badge, 8, blend(Color32::from_rgb(234, 242, 235), AGUA, t));
+            symbol(&p, badge.shrink(5.0), self.tool);
+            let title_pos = Pos2::new(badge.left(), badge.bottom() + Self::GAP);
+            let desc_pos = title_pos + Vec2::new(0.0, self.title.size().y + Self::TEXT_GAP);
+            p.galley(title_pos, self.title.clone(), super::TINTA);
+            p.galley(desc_pos, self.description.clone(), QUIET);
+        }
+        response
+    }
 }
 
 pub(super) fn blend(a: Color32, b: Color32, t: f32) -> Color32 {
@@ -509,7 +387,7 @@ pub(super) fn image_at_angle(p: &Painter, area: Rect, texture: &egui::TextureHan
         Color32::WHITE,
     );
     mesh.rotate(egui::emath::Rot2::from_angle(angle), area.center());
-    p.add(Shape::mesh(mesh));
+    p.add(egui::Shape::mesh(mesh));
 }
 
 #[cfg(test)]

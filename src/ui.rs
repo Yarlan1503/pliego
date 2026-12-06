@@ -50,6 +50,17 @@ enum Tool {
     Ocr,
 }
 impl Tool {
+    const ALL: [Self; 8] = [
+        Self::Merge,
+        Self::Compress,
+        Self::Organize,
+        Self::Extract,
+        Self::Resize,
+        Self::Photos,
+        Self::Images,
+        Self::Ocr,
+    ];
+
     fn title(self) -> &'static str {
         match self {
             Self::Merge => "Unir PDFs",
@@ -671,19 +682,12 @@ impl App {
     }
     fn home(&mut self, ui: &mut egui::Ui) {
         const GAP: f32 = 12.0;
-        let available = ui.available_width();
-        let columns = if available >= 700.0 {
-            5
-        } else if available >= 425.0 {
-            3
-        } else if available >= 255.0 {
-            2
-        } else {
-            1
-        };
+        const MIN_CARD: f32 = 148.0;
+        const MAX_CARD: f32 = 226.0;
+        let available = ui.available_width().max(1.0);
+        let columns = (((available + GAP) / (MIN_CARD + GAP)).floor() as usize).clamp(1, 4);
         let gutters = GAP * (columns - 1) as f32;
-        let max_tile = 132.0;
-        let tile = ((available - gutters) / columns as f32).min(max_tile);
+        let tile = ((available - gutters) / columns as f32).min(MAX_CARD);
         let width = columns as f32 * tile + gutters;
         ui.vertical_centered(|ui| {
             ui.allocate_ui_with_layout(
@@ -691,7 +695,7 @@ impl App {
                 egui::Layout::top_down(egui::Align::Min),
                 |ui| {
                     ui.set_width(width);
-                    ui.spacing_mut().item_spacing.x = GAP;
+                    ui.spacing_mut().item_spacing = Vec2::splat(GAP);
                     self.home_tools(ui, columns, tile);
                 },
             );
@@ -723,41 +727,21 @@ impl App {
                 ui.add_space(12.0);
             }
         }
-        let groups: [(&str, &[Tool]); 2] = [
-            (
-                "Trabajar con PDFs",
-                &[
-                    Tool::Merge,
-                    Tool::Compress,
-                    Tool::Organize,
-                    Tool::Extract,
-                    Tool::Resize,
-                ],
-            ),
-            (
-                "Convertir y reconocer texto",
-                &[Tool::Photos, Tool::Images, Tool::Ocr],
-            ),
-        ];
-        for (title, tools) in groups {
-            ui.label(RichText::new(title).size(17.0).strong().color(TINTA));
-            ui.add_space(4.0);
-            for row in tools.chunks(columns) {
-                let mut selected = None;
-                ui.horizontal(|ui| {
-                    for &tool in row {
-                        if art::card(ui, tool, card_width).clicked() {
-                            selected = Some(tool);
-                        }
+        let cards = Tool::ALL.map(|tool| art::Card::new(ui, tool, card_width));
+        let height = cards.iter().map(art::Card::height).fold(0.0_f32, f32::max);
+        for row in cards.chunks(columns) {
+            let mut selected = None;
+            ui.horizontal(|ui| {
+                for card in row {
+                    if card.show(ui, card_width, height).clicked() {
+                        selected = Some(card.tool);
                     }
-                });
-                if selected.is_some() {
-                    self.reset(selected);
-                    return;
                 }
-                ui.add_space(8.0);
+            });
+            if selected.is_some() {
+                self.reset(selected);
+                return;
             }
-            ui.add_space(13.0);
         }
     }
     fn saved_card(&mut self, ui: &mut egui::Ui) {
@@ -1185,25 +1169,14 @@ mod tests {
     }
 
     #[test]
-    fn home_tiles_keep_ratio_without_visible_labels_as_columns_change() {
-        let tools = [
-            Tool::Merge,
-            Tool::Compress,
-            Tool::Organize,
-            Tool::Extract,
-            Tool::Resize,
-            Tool::Photos,
-            Tool::Images,
-            Tool::Ocr,
-        ];
-        // Cover the narrowest tiles at each breakpoint as well as real window widths.
+    fn home_uses_one_responsive_grid_and_labels_all_tool_cards() {
         for (width, columns) in [
             (220.0, 1),
             (340.0, 2),
-            (388.0, 2),
+            (500.0, 3),
             (560.0, 3),
-            (772.0, 5),
-            (1000.0, 5),
+            (772.0, 4),
+            (1000.0, 4),
         ] {
             let ctx = egui::Context::default();
             let mut app = App::default();
@@ -1222,44 +1195,50 @@ mod tests {
             let tiles: Vec<_> = output
                 .shapes
                 .iter()
-                .filter_map(|s| match &s.shape {
+                .filter_map(|shape| match &shape.shape {
                     egui::Shape::Rect(r) if r.fill == PAPEL => Some(r.rect.expand(0.8)),
                     _ => None,
                 })
                 .collect();
-            assert_eq!(tiles.len(), tools.len(), "width {width}");
+            assert_eq!(tiles.len(), Tool::ALL.len(), "width {width}");
             assert!(
-                tiles[0].top() < if columns == 1 { 72.0 } else { 50.0 },
-                "no spacer above the tools at {width}"
+                tiles[0].top() < 20.0,
+                "no category heading above the tools at {width}"
             );
-            assert_eq!(
-                tiles
-                    .iter()
-                    .take_while(|r| r.top() == tiles[0].top())
-                    .count(),
-                columns,
-            );
-            let row_center = (tiles[0].left() + tiles[columns - 1].right()) * 0.5;
-            assert!((row_center - width * 0.5).abs() < 1.0);
-            for (tile, tool) in tiles.iter().zip(tools) {
-                assert!((tile.width() / tile.height() - 1.5).abs() < 0.01);
-                assert!(tile.left() >= 0.0 && tile.right() <= width);
-                fn contains(shape: &egui::Shape, labels: &[&str]) -> bool {
-                    match shape {
-                        egui::Shape::Text(t) => {
-                            labels.iter().any(|label| t.galley.text() == *label)
-                        }
-                        egui::Shape::Vec(items) => items.iter().any(|item| contains(item, labels)),
-                        _ => false,
-                    }
-                }
+            for (row, chunk) in tiles.chunks(columns).enumerate() {
+                let top = tiles[0].top() + row as f32 * (tiles[0].height() + 12.0);
                 assert!(
-                    !output
-                        .shapes
-                        .iter()
-                        .any(|s| contains(&s.shape, &[tool.title(), tool.description()])),
-                    "home tile paints no title or description inside its button"
+                    chunk.iter().all(|tile| (tile.top() - top).abs() < 1.0),
+                    "one grid at {width}"
                 );
+            }
+            let midpoint = (tiles[0].left() + tiles[columns - 1].right()) * 0.5;
+            assert!((midpoint - width * 0.5).abs() < 1.0);
+            let labels: Vec<_> = output
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) => {
+                        Some((text.galley.text(), text.visual_bounding_rect()))
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                labels.len(),
+                Tool::ALL.len() * 2,
+                "only the card labels at {width}"
+            );
+            for (tile, tool) in tiles.iter().zip(Tool::ALL) {
+                assert!(tile.left() >= 0.0 && tile.right() <= width);
+                for expected in [tool.title(), tool.description()] {
+                    assert!(
+                        labels
+                            .iter()
+                            .any(|(label, rect)| *label == expected && tile.contains_rect(*rect)),
+                        "missing or clipped {expected} at {width}"
+                    );
+                }
             }
         }
     }
