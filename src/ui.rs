@@ -20,6 +20,8 @@ mod motion;
 mod page_reorder;
 #[path = "photo_thumbs.rs"]
 mod photo_thumbs;
+#[path = "resize_ui.rs"]
+mod resize_ui;
 #[path = "source_review.rs"]
 mod source_review;
 #[path = "workbench.rs"]
@@ -42,6 +44,7 @@ enum Tool {
     Compress,
     Organize,
     Extract,
+    Resize,
     Photos,
     Images,
     Ocr,
@@ -53,6 +56,7 @@ impl Tool {
             Self::Compress => "Comprimir PDF",
             Self::Organize => "Organizar páginas",
             Self::Extract => "Extraer páginas",
+            Self::Resize => "Tamaño de hoja",
             Self::Photos => "Fotos a PDF",
             Self::Images => "PDF a imágenes",
             Self::Ocr => "Reconocer texto",
@@ -64,6 +68,7 @@ impl Tool {
             Self::Compress => "Reducir el peso del archivo",
             Self::Organize => "Girar, ordenar o quitar",
             Self::Extract => "Guardar solo las que necesitas",
+            Self::Resize => "Cambiar el tamaño físico de todo el PDF",
             Self::Photos => "Convertir fotos en un documento",
             Self::Images => "Guardar una imagen por página",
             Self::Ocr => "Buscar y copiar texto de un escaneo",
@@ -71,9 +76,12 @@ impl Tool {
     }
     fn action(self) -> &'static str {
         match self {
-            Self::Merge | Self::Compress | Self::Organize | Self::Extract | Self::Ocr => {
-                "Guardar una copia…"
-            }
+            Self::Merge
+            | Self::Compress
+            | Self::Organize
+            | Self::Extract
+            | Self::Resize
+            | Self::Ocr => "Guardar una copia…",
             Self::Photos => "Crear PDF con fotos",
             Self::Images => "Exportar a una carpeta nueva…",
         }
@@ -97,6 +105,8 @@ type OcrProgress = Arc<Mutex<Option<(usize, usize)>>>;
 
 enum Event {
     Preview(Result<(PathBuf, Vec<engine::PagePreview>), String>),
+    ResizeSource(Result<resize_ui::ResizeSource, String>),
+    ResizePreview(Result<Thumb, String>),
     Detail(Result<Thumb, String>),
     MergeCovers(Vec<(PathBuf, CoverProbe)>),
     SourceDetail(Result<Thumb, String>),
@@ -137,6 +147,7 @@ struct MergeCover {
 }
 struct Draft {
     current: Option<Arc<Edition>>,
+    resize: resize_ui::ResizeDraft,
     removed: Option<(usize, PathBuf)>,
     photos: photo_thumbs::Cache,
     photo_turns: Vec<i32>,
@@ -187,6 +198,7 @@ impl Default for Draft {
     fn default() -> Self {
         Self {
             current: None,
+            resize: Default::default(),
             removed: None,
             photos: Default::default(),
             photo_turns: vec![],
@@ -369,6 +381,8 @@ impl App {
                     self.draft.status =
                         Some((false, format!("No se pudo abrir el PDF: {e}.{preserved}")));
                 }
+                Event::ResizeSource(result) => self.complete_resize_review(ctx, result),
+                Event::ResizePreview(result) => self.complete_resize_preview(ctx, result),
                 Event::Detail(result) => {
                     if let Some(detail) = &mut self.detail {
                         detail.image = Some(result.and_then(|t| {
@@ -466,7 +480,9 @@ impl App {
         }
     }
     fn replace_source(&mut self, ctx: &egui::Context, tool: Tool, path: PathBuf) {
-        if tool.previews() {
+        if tool == Tool::Resize {
+            self.begin_resize_review(ctx, path);
+        } else if tool.previews() {
             self.spawn(ctx, "Preparando páginas y miniaturas…", move || {
                 Event::Preview(engine::inspect(&path).map(|previews| (path, previews)))
             });
@@ -518,6 +534,7 @@ impl App {
             Tool::Compress => "comprimido",
             Tool::Organize => "organizado",
             Tool::Extract => "paginas",
+            Tool::Resize => "ajustado",
             Tool::Photos => "fotos",
             Tool::Ocr => "con-texto",
             Tool::Images => "copia",
@@ -528,6 +545,7 @@ impl App {
         let Some(tool) = self.tool else { return };
         if self.draft.files.is_empty()
             || (tool == Tool::Merge && self.draft.files.len() < 2)
+            || (tool == Tool::Resize && !self.draft.resize.ready())
             || self.draft.receiver.is_some()
         {
             return;
@@ -609,6 +627,15 @@ impl App {
                         })?;
                         Ok(String::new())
                     }
+                    Tool::Resize => {
+                        let (inspection, request) = edition
+                            .resize_plan()
+                            .ok_or("Falta revisar el tamaño de las hojas.")?;
+                        crate::save::pdf_copy(&files, &target, |p| {
+                            crate::resize::resize(&first, p, inspection, request)
+                        })?;
+                        Ok(String::new())
+                    }
                     Tool::Compress => {
                         unreachable!("compresión tiene preparación y publicación separadas")
                     }
@@ -644,18 +671,18 @@ impl App {
     }
     fn home(&mut self, ui: &mut egui::Ui) {
         const GAP: f32 = 12.0;
-        const MIN_TILE: f32 = 180.0;
         let available = ui.available_width();
-        let columns = if available >= 4.0 * MIN_TILE + 3.0 * GAP {
-            4
-        } else if available >= 2.0 * MIN_TILE + GAP {
+        let columns = if available >= 700.0 {
+            5
+        } else if available >= 425.0 {
+            3
+        } else if available >= 255.0 {
             2
         } else {
             1
         };
         let gutters = GAP * (columns - 1) as f32;
-        // Keep the next group discoverable at the minimum window height.
-        let max_tile = if columns == 4 { 236.0 } else { 216.0 };
+        let max_tile = 132.0;
         let tile = ((available - gutters) / columns as f32).min(max_tile);
         let width = columns as f32 * tile + gutters;
         ui.vertical_centered(|ui| {
@@ -680,16 +707,15 @@ impl App {
                 .or_else(|| draft.removed.as_ref().map(|r| &r.1))
                 .or_else(|| draft.saved.as_ref().map(|s| &s.0.path));
             if let Some(file) = file {
-                if ui
-                    .add(
-                        egui::Button::new(format!(
-                            "Continuar con {}",
-                            file.file_name().unwrap_or_default().to_string_lossy()
-                        ))
-                        .truncate(),
-                    )
-                    .on_hover_text(tool.title())
-                    .clicked()
+                if art::icon_button(
+                    ui,
+                    art::Icon::Redo,
+                    format!(
+                        "Continuar con {}",
+                        file.file_name().unwrap_or_default().to_string_lossy()
+                    ),
+                )
+                .clicked()
                 {
                     self.reset(Some(tool));
                     return;
@@ -700,7 +726,13 @@ impl App {
         let groups: [(&str, &[Tool]); 2] = [
             (
                 "Trabajar con PDFs",
-                &[Tool::Merge, Tool::Compress, Tool::Organize, Tool::Extract],
+                &[
+                    Tool::Merge,
+                    Tool::Compress,
+                    Tool::Organize,
+                    Tool::Extract,
+                    Tool::Resize,
+                ],
             ),
             (
                 "Convertir y reconocer texto",
@@ -751,18 +783,21 @@ impl App {
                     } else {
                         "Última copia"
                     });
-                    open = ui
-                        .button(if tool == Tool::Images {
+                    open = art::icon_button(
+                        ui,
+                        art::Icon::Open,
+                        if tool == Tool::Images {
                             "Abrir carpeta"
                         } else {
                             "Abrir copia"
-                        })
-                        .clicked();
+                        },
+                    )
+                    .clicked();
                     if tool == Tool::Ocr {
                         verify = ui
                             .add_enabled(
                                 self.draft.receiver.is_none(),
-                                egui::Button::new("Probar búsqueda"),
+                                art::IconAction(art::Icon::Search, "Probar búsqueda"),
                             )
                             .clicked();
                     }
@@ -1042,15 +1077,6 @@ mod tests {
     }
     #[test]
     fn rotate_button_animates_the_preview_and_its_card() {
-        fn text_pos(shape: &egui::Shape, label: &str) -> Option<egui::Pos2> {
-            match shape {
-                egui::Shape::Text(t) if t.galley.text() == label => {
-                    Some(t.visual_bounding_rect().center())
-                }
-                egui::Shape::Vec(items) => items.iter().find_map(|s| text_pos(s, label)),
-                _ => None,
-            }
-        }
         fn image_bounds(shape: &egui::Shape, id: egui::TextureId) -> Option<Vec2> {
             match shape {
                 egui::Shape::Mesh(mesh) if mesh.texture_id == id => {
@@ -1115,11 +1141,9 @@ mod tests {
         };
         let _ = frame(0.0, vec![]);
         let before = frame(0.1, vec![]);
-        let rotate = before
-            .shapes
-            .iter()
-            .find_map(|s| text_pos(&s.shape, "Girar a la derecha"))
-            .unwrap();
+        let rotate = art::icon_button_rect(&ctx, "Girar a la derecha")
+            .unwrap()
+            .center();
         let size = before
             .shapes
             .iter()
@@ -1161,18 +1185,26 @@ mod tests {
     }
 
     #[test]
-    fn home_tiles_keep_their_ratio_and_text_as_columns_change() {
+    fn home_tiles_keep_ratio_without_visible_labels_as_columns_change() {
         let tools = [
             Tool::Merge,
             Tool::Compress,
             Tool::Organize,
             Tool::Extract,
+            Tool::Resize,
             Tool::Photos,
             Tool::Images,
             Tool::Ocr,
         ];
         // Cover the narrowest tiles at each breakpoint as well as real window widths.
-        for (width, columns) in [(340.0, 1), (388.0, 2), (560.0, 2), (772.0, 4), (1000.0, 4)] {
+        for (width, columns) in [
+            (220.0, 1),
+            (340.0, 2),
+            (388.0, 2),
+            (560.0, 3),
+            (772.0, 5),
+            (1000.0, 5),
+        ] {
             let ctx = egui::Context::default();
             let mut app = App::default();
             let output = ctx.run(
@@ -1196,7 +1228,10 @@ mod tests {
                 })
                 .collect();
             assert_eq!(tiles.len(), tools.len(), "width {width}");
-            assert!(tiles[0].top() < 50.0, "no spacer above the tools");
+            assert!(
+                tiles[0].top() < if columns == 1 { 72.0 } else { 50.0 },
+                "no spacer above the tools at {width}"
+            );
             assert_eq!(
                 tiles
                     .iter()
@@ -1209,19 +1244,22 @@ mod tests {
             for (tile, tool) in tiles.iter().zip(tools) {
                 assert!((tile.width() / tile.height() - 1.5).abs() < 0.01);
                 assert!(tile.left() >= 0.0 && tile.right() <= width);
-                for label in [tool.title(), tool.description()] {
-                    let bounds = output
+                fn contains(shape: &egui::Shape, labels: &[&str]) -> bool {
+                    match shape {
+                        egui::Shape::Text(t) => {
+                            labels.iter().any(|label| t.galley.text() == *label)
+                        }
+                        egui::Shape::Vec(items) => items.iter().any(|item| contains(item, labels)),
+                        _ => false,
+                    }
+                }
+                assert!(
+                    !output
                         .shapes
                         .iter()
-                        .find_map(|s| match &s.shape {
-                            egui::Shape::Text(t) if t.galley.text() == label => {
-                                Some(t.visual_bounding_rect())
-                            }
-                            _ => None,
-                        })
-                        .unwrap();
-                    assert!(tile.contains_rect(bounds), "{label} overflowed at {width}");
-                }
+                        .any(|s| contains(&s.shape, &[tool.title(), tool.description()])),
+                    "home tile paints no title or description inside its button"
+                );
             }
         }
     }
@@ -1236,6 +1274,7 @@ mod tests {
             Some(Tool::Compress),
             Some(Tool::Organize),
             Some(Tool::Extract),
+            Some(Tool::Resize),
             Some(Tool::Photos),
             Some(Tool::Images),
             Some(Tool::Ocr),

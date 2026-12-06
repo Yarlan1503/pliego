@@ -140,7 +140,10 @@ impl App {
             ui.horizontal_wrapped(|ui| {
                 if photo {
                     if ui
-                        .add_enabled(ready && detail.row > 0, egui::Button::new("Anterior"))
+                        .add_enabled(
+                            ready && detail.row > 0,
+                            art::IconAction(art::Icon::ArrowLeft, "Anterior"),
+                        )
                         .clicked()
                     {
                         navigate = Some((detail.row - 1, 0));
@@ -148,27 +151,36 @@ impl App {
                     if ui
                         .add_enabled(
                             ready && detail.row + 1 < self.draft.files.len(),
-                            egui::Button::new("Siguiente"),
+                            art::IconAction(art::Icon::ArrowRight, "Siguiente"),
                         )
                         .clicked()
                     {
                         navigate = Some((detail.row + 1, 0));
                     }
                     if ui
-                        .add_enabled(ready, egui::Button::new("Girar a la izquierda"))
+                        .add_enabled(
+                            ready,
+                            art::IconAction(art::Icon::RotateLeft, "Girar a la izquierda"),
+                        )
                         .clicked()
                     {
                         turn = -1;
                     }
                     if ui
-                        .add_enabled(ready, egui::Button::new("Girar a la derecha"))
+                        .add_enabled(
+                            ready,
+                            art::IconAction(art::Icon::RotateRight, "Girar a la derecha"),
+                        )
                         .clicked()
                     {
                         turn = 1;
                     }
                 } else {
                     if ui
-                        .add_enabled(ready && detail.page > 0, egui::Button::new("Anterior"))
+                        .add_enabled(
+                            ready && detail.page > 0,
+                            art::IconAction(art::Icon::ArrowLeft, "Anterior"),
+                        )
                         .clicked()
                     {
                         navigate = Some((detail.row, detail.page - 1));
@@ -176,7 +188,7 @@ impl App {
                     if ui
                         .add_enabled(
                             ready && detail.page + 1 < detail.count,
-                            egui::Button::new("Siguiente"),
+                            art::IconAction(art::Icon::ArrowRight, "Siguiente"),
                         )
                         .clicked()
                     {
@@ -184,16 +196,26 @@ impl App {
                     }
                 }
                 if ui
-                    .button(if detail.zoomed {
-                        "Ajustar a la ventana"
-                    } else {
-                        "Ampliar al doble"
-                    })
+                    .add(art::IconAction(
+                        if detail.zoomed {
+                            art::Icon::ZoomOut
+                        } else {
+                            art::Icon::ZoomIn
+                        },
+                        if detail.zoomed {
+                            "Ajustar a la ventana"
+                        } else {
+                            "Ampliar al doble"
+                        },
+                    ))
                     .clicked()
                 {
                     detail.zoomed = !detail.zoomed;
                 }
-                if ui.button("Cerrar").clicked() {
+                if ui
+                    .add(art::IconAction(art::Icon::Close, "Cerrar"))
+                    .clicked()
+                {
                     ui.close();
                 }
             });

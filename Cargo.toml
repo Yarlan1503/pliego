@@ -1,6 +1,6 @@
 [package]
 name = "pliego"
-version = "0.1.9"
+version = "2.0.0"
 edition = "2024"
 description = "Herramientas PDF locales de escritorio"
 
@@ -12,10 +12,10 @@ lopdf = { version = "0.48", default-features = false }
 tempfile = "3"
 
 [target.'cfg(not(windows))'.dependencies]
-eframe = { version = "0.33.3", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+eframe = { version = "0.33.3", default-features = false, features = ["accesskit", "default_fonts", "glow", "wayland", "x11"] }
 
 [target.'cfg(windows)'.dependencies]
-eframe = { version = "0.33.3", default-features = false, features = ["default_fonts", "wgpu"] }
+eframe = { version = "0.33.3", default-features = false, features = ["accesskit", "default_fonts", "wgpu"] }
 wgpu = { version = "27.0.1", default-features = false, features = ["dx12"] }
 
 [profile.release]

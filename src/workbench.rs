@@ -27,8 +27,31 @@ fn quiet(ui: &mut egui::Ui, label: impl Into<String>) {
     ui.label(RichText::new(label.into()).size(13.0).color(art::QUIET));
 }
 
-fn small_action(label: &str) -> egui::Button<'_> {
-    egui::Button::new(label).min_size(Vec2::new(28.0, 29.0))
+fn small_action(label: &'static str) -> art::IconAction {
+    use art::Icon::*;
+    let icon = match label {
+        "Todas las herramientas" => Home,
+        "Añadir PDFs" | "Añadir fotos" | "Añadir otro PDF" | "Elegir PDF" => Add,
+        "Cambiar PDF" => Open,
+        "Recuperar archivo" | "Deshacer movimiento" | "Deshacer" => Undo,
+        "Ampliar" | "Ampliar al doble" => ZoomIn,
+        "Ajustar a la ventana" => ZoomOut,
+        "Subir" | "Mover antes" => MoveUp,
+        "Bajar" | "Mover después" => MoveDown,
+        "Quitar" | "Quitar de la selección" => Remove,
+        "Girar a la izquierda" => RotateLeft,
+        "Girar a la derecha" => RotateRight,
+        "Incluir en la selección" | "Marcar todas" => SelectAll,
+        "Desmarcar todas" => SelectNone,
+        "Ir" => Go,
+        "Anterior" => ArrowLeft,
+        "Siguiente" => ArrowRight,
+        "Cerrar" => Close,
+        "Probar búsqueda" | "Buscar" => Search,
+        "Volver a comprobar" => Refresh,
+        _ => Document,
+    };
+    art::IconAction(icon, label)
 }
 
 fn name(path: &Path) -> String {
@@ -66,6 +89,9 @@ impl Tool {
                 "Ordena, gira o quita páginas. La miniatura muestra cómo quedarán en la copia."
             }
             Self::Extract => "Marca las páginas que quieres conservar en un PDF aparte.",
+            Self::Resize => {
+                "Cambia el tamaño físico de todas las hojas, sin deformarlas ni recortarlas."
+            }
             Self::Photos => "Ordena tus fotos. Cada una ocupará su propia hoja, sin recortes.",
             Self::Images => "Marca las páginas que quieres exportar como imágenes.",
             Self::Ocr => {
@@ -87,6 +113,7 @@ impl Tool {
             Self::Compress => "Copia optimizada",
             Self::Organize => "Copia organizada",
             Self::Extract => "PDF de páginas seleccionadas",
+            Self::Resize => "PDF con el tamaño de hoja ajustado",
             Self::Photos => "PDF de fotos",
             Self::Images => "Carpeta de imágenes",
             Self::Ocr => "PDF con texto buscable",
@@ -182,10 +209,10 @@ impl App {
                 ui.heading("¿Cambiar el PDF?");
                 ui.label("Se descartará la edición actual. La última copia seguirá disponible.");
                 ui.horizontal(|ui| {
-                    if ui.button("Conservar edición").clicked() {
+                    if ui.add(small_action("Conservar edición")).clicked() {
                         self.replacement = None;
                     }
-                    if ui.button("Cambiar PDF").clicked()
+                    if ui.add(small_action("Cambiar PDF")).clicked()
                         && let Some(path) = self.replacement.take()
                     {
                         self.replace_source(ctx, tool, path);
@@ -220,7 +247,7 @@ impl App {
             ui.add_space(8.0);
             if let Some((_, path)) = &self.draft.removed
                 && ui
-                    .button("Recuperar archivo")
+                    .add(small_action("Recuperar archivo"))
                     .on_hover_text(name(path))
                     .clicked()
             {
@@ -248,7 +275,11 @@ impl App {
                     });
                 });
             }
-            self.options(ui, tool);
+            if tool == Tool::Resize {
+                self.resize_options(ui, ctx);
+            } else {
+                self.options(ui, tool);
+            }
             if tool.previews() && !self.draft.pages.is_empty() {
                 ui.add_space(13.0);
                 self.pages_card(ui, ctx, tool);
@@ -285,15 +316,7 @@ impl App {
                 );
                 ui.add_space(6.0);
                 if ui
-                    .add(
-                        egui::Button::new(
-                            RichText::new(tool.choose(false))
-                                .color(Color32::WHITE)
-                                .strong(),
-                        )
-                        .fill(CENOTE)
-                        .min_size(Vec2::new(145.0, 35.0)),
-                    )
+                    .add(art::IconAction(art::Icon::Open, tool.choose(false)))
                     .clicked()
                 {
                     self.pick(ctx);
@@ -612,10 +635,7 @@ impl App {
         ui.horizontal_wrapped(|ui| {
             if !organizing {
                 for (filtered, label) in [(false, "Ver todas"), (true, "Solo marcadas")] {
-                    if ui
-                        .selectable_label(self.draft.only_marked == filtered, label)
-                        .clicked()
-                    {
+                    if art::option(ui, self.draft.only_marked == filtered, label, label) {
                         self.draft.only_marked = filtered;
                     }
                 }
@@ -828,21 +848,21 @@ impl App {
                     area.right_bottom() - Vec2::splat(PAD),
                 );
                 let split = footer.right() - 58.0;
-                let button = at.put(
+                at.put(
                     egui::Rect::from_min_max(footer.min, egui::pos2(split - 4.0, footer.bottom())),
-                    egui::Button::new(format!("Pág. {}", page.index + 1)).selected(selected),
+                    egui::Label::new(format!("Pág. {}", page.index + 1)),
                 );
                 if at
                     .put(
                         egui::Rect::from_min_max(egui::pos2(split, footer.top()), footer.max),
-                        egui::Button::new("Ampliar"),
+                        small_action("Ampliar"),
                     )
                     .on_hover_text(format!("Ampliar página {}", page.index + 1))
                     .clicked()
                 {
                     expand = Some(page.index);
                 }
-                if thumb.clicked() || button.clicked() {
+                if thumb.clicked() {
                     if organizing {
                         self.draft.focus = Some(page.index);
                     } else {
@@ -1200,21 +1220,18 @@ impl App {
             self.compression_options(ui);
         } else if tool == Tool::Ocr {
             let before = self.draft.lang;
-            egui::ComboBox::from_label("Idioma del documento")
-                .selected_text(match before {
-                    "eng" => "Inglés",
-                    "spa+eng" => "Español e inglés",
-                    _ => "Español",
-                })
-                .show_ui(ui, |ui| {
-                    for (val, label) in [
-                        ("spa", "Español"),
-                        ("eng", "Inglés"),
-                        ("spa+eng", "Español e inglés"),
-                    ] {
-                        ui.selectable_value(&mut self.draft.lang, val, label);
+            ui.label("Idioma del documento");
+            ui.horizontal_wrapped(|ui| {
+                for (val, label) in [
+                    ("spa", "Español"),
+                    ("eng", "Inglés"),
+                    ("spa+eng", "Español e inglés"),
+                ] {
+                    if art::option(ui, self.draft.lang == val, label, label) {
+                        self.draft.lang = val;
                     }
-                });
+                }
+            });
             if before != self.draft.lang {
                 self.draft.current = None;
             }
@@ -1247,28 +1264,29 @@ impl App {
             if !self.draft.files.is_empty() {
                 let another = tool == Tool::Merge && self.draft.files.len() == 1;
                 let ready = (!tool.previews() || current.count > 0)
-                    && (tool != Tool::Merge || another || self.merge_ready());
-                let go = egui::Button::new(
-                    RichText::new(if another {
-                        "Añadir otro PDF"
-                    } else if tool == Tool::Compress {
-                        self.compression_action()
-                    } else {
-                        tool.action()
-                    })
-                    .color(Color32::WHITE)
-                    .strong(),
-                )
-                .fill(CENOTE)
-                .min_size(Vec2::new(ui.available_width(), 32.0));
+                    && (tool != Tool::Merge || another || self.merge_ready())
+                    && (tool != Tool::Resize || self.draft.resize.ready());
+                let action_label = if another {
+                    "Añadir otro PDF"
+                } else if tool == Tool::Compress {
+                    self.compression_action()
+                } else {
+                    tool.action()
+                };
+                let enabled = ready
+                    && self.draft.receiver.is_none()
+                    && self.page_drag.is_none()
+                    && self.file_drag.is_none();
+                let glyph = if another {
+                    art::Icon::Add
+                } else {
+                    art::Icon::Save
+                };
                 if ui
-                    .add_enabled(
-                        ready
-                            && self.draft.receiver.is_none()
-                            && self.page_drag.is_none()
-                            && self.file_drag.is_none(),
-                        go,
-                    )
+                    .add_enabled_ui(enabled, |ui| {
+                        art::primary_icon_button(ui, glyph, action_label)
+                    })
+                    .inner
                     .clicked()
                 {
                     if another {
@@ -1380,7 +1398,7 @@ mod tests {
             let top = rect(&before, "Acta.pdf", false).center().y;
             let bottom = rect(&before, "Anexo.pdf", false).center().y;
             assert!(bottom > top + 30.0);
-            let down = rect(&before, "Bajar", false).center();
+            let down = art::icon_button_rect(&ctx, "Bajar").unwrap().center();
             let _ = render(
                 0.2,
                 vec![egui::Event::PointerMoved(down), click(down, true)],
@@ -1399,7 +1417,7 @@ mod tests {
             let down_done = render(0.70, vec![]);
             assert!((rect(&down_done, "Acta.pdf", false).center().y - bottom).abs() < 1.0);
             assert!((rect(&down_done, "Anexo.pdf", false).center().y - top).abs() < 1.0);
-            let up = rect(&down_done, "Subir", true).center();
+            let up = art::icon_button_rect(&ctx, "Subir").unwrap().center();
             let _ = render(0.80, vec![egui::Event::PointerMoved(up), click(up, true)]);
             let _ = render(0.82, vec![click(up, false)]);
             let middle = render(0.90, vec![]);
@@ -1488,7 +1506,10 @@ mod tests {
             for _ in 0..5 {
                 let _ = render(&mut app, vec![]);
             }
-            let undo = center(&render(&mut app, vec![]), "Deshacer movimiento", 0);
+            let _ = render(&mut app, vec![]);
+            let undo = art::icon_button_rect(&ctx, "Deshacer movimiento")
+                .unwrap()
+                .center();
             let _ = render(&mut app, vec![egui::Event::PointerMoved(undo)]);
             let _ = render(&mut app, vec![button(undo, true)]);
             let _ = render(&mut app, vec![button(undo, false)]);
@@ -1550,7 +1571,9 @@ mod tests {
         let top = find(&start, "Pág. 2");
         let next = find(&start, "Pág. 3");
         assert!(next.y > top.y + 100.0 && next.x < top.x);
-        let move_page = find(&start, "Mover después");
+        let move_page = art::icon_button_rect(&ctx, "Mover después")
+            .unwrap()
+            .center();
         let click = |pos, pressed| egui::Event::PointerButton {
             pos,
             button: egui::PointerButton::Primary,
@@ -1564,7 +1587,7 @@ mod tests {
         assert!(moving.y > top.y && moving.y < next.y && moving.x > next.x && moving.x < top.x);
         let finished = render(0.70, vec![]);
         assert!(find(&finished, "Pág. 2").distance(next) < 1.0);
-        let undo = find(&finished, "Deshacer");
+        let undo = art::icon_button_rect(&ctx, "Deshacer").unwrap().center();
         let _ = render(0.77, vec![egui::Event::PointerMoved(undo)]);
         let _ = render(0.80, vec![click(undo, true)]);
         let _ = render(0.82, vec![click(undo, false)]);
@@ -1675,7 +1698,8 @@ mod tests {
         for _ in 0..5 {
             let _ = render(&mut app, vec![]);
         }
-        let undo = center(&render(&mut app, vec![]), "Deshacer");
+        let _ = render(&mut app, vec![]);
+        let undo = art::icon_button_rect(&ctx, "Deshacer").unwrap().center();
         let _ = render(&mut app, vec![egui::Event::PointerMoved(undo)]);
         let _ = render(&mut app, vec![button(undo, true)]);
         let _ = render(&mut app, vec![button(undo, false)]);
@@ -1788,11 +1812,14 @@ mod tests {
                         .filter(|(_, r)| clipped.clip_rect.expand(1.0).contains_rect(*r)),
                 );
             }
+            for action in ["Guardar una copia…", "Abrir copia"] {
+                let rect = art::icon_button_rect(&ctx, action)
+                    .unwrap_or_else(|| panic!("{size:?}: control no visible: {action}"));
+                assert!(egui::Rect::from_min_size(egui::Pos2::ZERO, size).contains_rect(rect));
+            }
             for label in [
-                "Guardar una copia…",
                 "Cambios sin guardar",
                 "Última copia",
-                "Abrir copia",
                 "2 páginas (2 y 4)",
                 "3 páginas (2–4)",
                 &collision,
@@ -1999,13 +2026,14 @@ mod tests {
     }
 
     #[test]
-    fn seven_tools_show_copy_protection_without_horizontal_overflow() {
+    fn eight_tools_show_copy_protection_without_horizontal_overflow() {
         for width in [560.0_f32, 1000.0] {
             for tool in [
                 Tool::Merge,
                 Tool::Compress,
                 Tool::Organize,
                 Tool::Extract,
+                Tool::Resize,
                 Tool::Photos,
                 Tool::Images,
                 Tool::Ocr,
@@ -2048,19 +2076,21 @@ mod tests {
                     for shape in frame.shapes {
                         texts(&shape.shape, &mut labels);
                     }
-                    for label in [
-                        tool.title(),
-                        "El original no se modifica.",
-                        if filled {
-                            if tool == Tool::Compress {
-                                app.compression_action()
-                            } else {
-                                tool.action()
-                            }
+                    let action = if filled {
+                        if tool == Tool::Compress {
+                            app.compression_action()
                         } else {
-                            tool.choose(false)
-                        },
-                    ] {
+                            tool.action()
+                        }
+                    } else {
+                        tool.choose(false)
+                    };
+                    let icon = art::icon_button_rect(&ctx, action).unwrap_or_else(|| {
+                        panic!("{action}: {} at {width}, filled={filled}", tool.title())
+                    });
+                    assert!(icon.left() >= 0.0 && icon.right() <= width);
+                    assert!(!labels.iter().any(|(text, _)| text == action));
+                    for label in [tool.title(), "El original no se modifica."] {
                         let (_, r) = labels.iter().find(|(s, _)| s == label).unwrap_or_else(|| {
                             panic!("{label}: {} at {width}, filled={filled}", tool.title())
                         });

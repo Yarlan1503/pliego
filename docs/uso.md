@@ -6,9 +6,7 @@ No hace falta aprender una interfaz distinta para cada tarea. El **archivo de or
 
 Si vuelves a **Todas las herramientas**, puedes retomar el trabajo mientras Pliego siga abierto. Cerrar la aplicación no conserva los borradores; una copia que ya guardaste sí queda en el disco.
 
-<p align="center">
-  <img src="media/unir-pdfs.png" width="760" alt="Pantalla de Unir PDFs: a la izquierda se añaden archivos; a la derecha se anuncia que el original no se modifica.">
-</p>
+Los botones muestran solo iconos. Detén el puntero sobre un botón durante aproximadamente medio segundo para ver el nombre de la acción. Con el teclado, usa `Tab` para avanzar, `F1` para ver la ayuda del botón enfocado y `Enter` o `Espacio` para activarlo. Los nombres en negrita que indica esta guía son los de esa ayuda, no texto impreso en el botón.
 
 ## Juntar dos PDF
 
@@ -25,6 +23,13 @@ Si vuelves a **Todas las herramientas**, puedes retomar el trabajo mientras Plie
 En **Organizar páginas**, **Extraer páginas** y **PDF a imágenes**, pulsa **Ampliar** y usa **Anterior / Siguiente** para recorrer hojas sin cambiar lo que está seleccionado. Puedes verla completa o usar **Ampliar al doble**. **Cerrar** o `Esc` te devuelven a la hoja revisada. También puedes saltar por número desde la cuadrícula; en **Organizar** puedes hacerlo sin cerrar el visor con **Ir a posición**.
 
 Si guardas las páginas 2 y 4 y después marcas también la 3, la última copia sigue teniendo solo las páginas 2 y 4. El panel distingue esa copia de la selección que tienes ahora. Guarda una copia nueva con otro nombre para incluir la 3.
+
+## Cambiar el tamaño de hoja
+
+1. Abre **Tamaño de hoja** (una hoja con cotas) y usa **Elegir PDF**.
+2. Elige **A4**, **A3**, **A5**, **Carta** o **Legal**. Por defecto se conserva la orientación de cada hoja. Puedes forzar **Vertical** u **Horizontal** para toda la copia. En **Personalizado**, introduce el ancho y el alto exactos, de 10 a 2000 mm por lado, con coma o punto decimal.
+3. Compara **Antes** y **Después**; en una ventana pequeña puedes desplazarte en el panel de origen. Las flechas recorren las hojas sin cambiar el ajuste. Pliego centra y escala proporcionalmente el contenido visible; si la proporción cambia, quedan márgenes. No es un cambio de zoom ni vuelve a distribuir el texto.
+4. Usa **Guardar una copia…**. Se ajustan todas las hojas y no se cambia su orden. El PDF de origen no se toca. Pliego se detiene si encuentra firmas, cifrado o elementos cuya fidelidad no pueda garantizar, como patrones de relleno, cajas de imprenta o escalas de página especiales.
 
 ## Fotos e imágenes
 

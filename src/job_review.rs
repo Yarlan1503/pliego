@@ -70,41 +70,41 @@ impl App {
         ui.horizontal_wrapped(|ui| {
             for (name, format, dpi) in [("Para compartir", "jpg", 150), ("Más detalle", "png", 300)]
             {
-                if ui
-                    .selectable_label(
-                        !self.draft.custom_image_profile
-                            && self.draft.format == format
-                            && self.draft.dpi == dpi,
-                        name,
-                    )
-                    .clicked()
-                {
+                let selected = !self.draft.custom_image_profile
+                    && self.draft.format == format
+                    && self.draft.dpi == dpi;
+                if super::art::option(ui, selected, name, name) {
                     self.draft.custom_image_profile = false;
                     self.draft.format = format;
                     self.draft.dpi = dpi;
                     changed = true;
                 }
             }
-            if ui
-                .selectable_label(self.draft.custom_image_profile, "Personalizado")
-                .clicked()
-            {
+            if super::art::option(
+                ui,
+                self.draft.custom_image_profile,
+                "Personalizado",
+                "Personalizar la exportación",
+            ) {
                 self.draft.custom_image_profile = true;
+                changed = true;
             }
         });
         if self.draft.custom_image_profile {
             ui.horizontal_wrapped(|ui| {
                 ui.label("Formato");
                 for (value, label) in [("jpg", "JPG"), ("png", "PNG")] {
-                    changed |= ui
-                        .selectable_value(&mut self.draft.format, value, label)
-                        .changed();
+                    if super::art::option(ui, self.draft.format == value, label, label) {
+                        self.draft.format = value;
+                        changed = true;
+                    }
                 }
                 ui.label("Resolución");
                 for (value, label) in [(150, "150 ppp"), (300, "300 ppp")] {
-                    changed |= ui
-                        .selectable_value(&mut self.draft.dpi, value, label)
-                        .changed();
+                    if super::art::option(ui, self.draft.dpi == value, label, label) {
+                        self.draft.dpi = value;
+                        changed = true;
+                    }
                 }
             });
         }
@@ -217,11 +217,12 @@ impl App {
         let prepared = self.draft.prepared.clone();
         for level in compression::Level::ALL {
             ui.horizontal_wrapped(|ui| {
-                if ui
-                    .selectable_label(self.draft.compression_level == level, level.label())
-                    .on_hover_text(level.description())
-                    .clicked()
-                {
+                if super::art::option(
+                    ui,
+                    self.draft.compression_level == level,
+                    level.label(),
+                    level.description(),
+                ) {
                     self.draft.compression_level = level;
                     self.draft.current = None;
                 }
@@ -243,7 +244,13 @@ impl App {
         ui.label(selected.description());
         if let Some(candidate) = &prepared {
             ui.label(compression_summary(candidate, selected));
-            if ui.button("Volver a comprobar").clicked() {
+            if ui
+                .add(super::art::IconAction(
+                    super::art::Icon::Refresh,
+                    "Volver a comprobar",
+                ))
+                .clicked()
+            {
                 self.clear_compression_candidate();
                 self.run_compression(ui.ctx());
             }
@@ -293,10 +300,13 @@ impl App {
             ui.horizontal(|ui| {
                 let button = ui.add_enabled(
                     !busy && !review.query.trim().is_empty(),
-                    egui::Button::new("Buscar"),
+                    super::art::IconAction(super::art::Icon::Search, "Buscar"),
                 );
                 search = button.clicked() || (enter && !busy && !review.query.trim().is_empty());
-                if ui.button("Cerrar").clicked() {
+                if ui
+                    .add(super::art::IconAction(super::art::Icon::Close, "Cerrar"))
+                    .clicked()
+                {
                     ui.close();
                 }
             });

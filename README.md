@@ -16,13 +16,9 @@
   <a href="CHANGELOG.md">Cambios</a>
 </p>
 
-<p align="center">
-  <img src="docs/media/herramientas.png" width="800" alt="Portada de Pliego: siete fichas agrupadas en Trabajar con PDFs y Convertir y reconocer texto.">
-</p>
-
 Un comprobante y su anexo tienen que viajar juntos. Un escaneo llegó de cabeza. De un PDF largo solo necesitas dos páginas. En Pliego eliges la tarea, preparas la salida y guardas una copia. **No necesitas una cuenta, no se suben documentos y el original queda intacto.**
 
-## Siete herramientas, una forma de trabajar
+## Ocho herramientas, una forma de trabajar
 
 | Necesitas… | Pliego hace… |
 | :--- | :--- |
@@ -30,13 +26,16 @@ Un comprobante y su anexo tienen que viajar juntos. Un escaneo llegó de cabeza.
 | **Comprimir PDF** | Compara cuánto pesa cada copia antes de guardar: Sin pérdida, Equilibrada y Máxima. Los dos últimos niveles pueden reducir el detalle de las imágenes. |
 | **Organizar páginas** | Arrastra, gira o quita hojas en una vista de miniaturas. Puedes deshacer cambios antes de guardar. |
 | **Extraer páginas** | Guarda en otro PDF solo las páginas que marcaste, en el orden de origen. |
+| **Tamaño de hoja** | Cambia las dimensiones físicas de todo el PDF a A4, A3, A5, Carta, Legal o a tus propias medidas. Revisa el ajuste sin recortar antes de guardar. |
 | **Fotos a PDF** | Ordena las fotos arrastrándolas, gíralas por separado y coloca una por hoja Carta, sin recortarla. |
 | **PDF a imágenes** | Exporta las páginas elegidas como JPG o PNG en una carpeta nueva. |
 | **Reconocer texto** | Añade a un escaneo una capa de texto que puedes buscar y copiar, en español, inglés o ambos. |
 
-Si ya lo tienes abierto, prueba [juntar dos PDF](docs/uso.md#juntar-dos-pdf). La guía recorre la tarea desde **Añadir PDFs** hasta abrir la copia.
+Los botones de Pliego 2 muestran solo iconos. Deja el puntero quieto sobre uno para ver qué hace. Si ya lo tienes abierto, prueba [cambiar el tamaño de hoja](docs/uso.md#cambiar-el-tamaño-de-hoja) o [juntar dos PDF](docs/uso.md#juntar-dos-pdf).
 
 ## Descargar Pliego
+
+La guía de uso describe el código de Pliego 2. Las siguientes son las descargas publicadas de Pliego 0.1.9 y no incluyen estos cambios.
 
 - **Windows de 64 bits:** [descarga el `.exe` de Pliego 0.1.9](https://github.com/Yarlan1503/pliego/releases/download/v0.1.9/Pliego-0.1.9-Windows-x64.exe) y ábrelo con doble clic. No necesitas instalar nada.
 - **Fedora 45, x86_64:** [descarga y extrae el paquete de Pliego 0.1.9](https://github.com/Yarlan1503/pliego/releases/download/v0.1.9/Pliego-0.1.9-Fedora-x86_64.tar.gz). Abre **Pliego** sin separar `runtime/` del ejecutable.

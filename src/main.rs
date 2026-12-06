@@ -3,6 +3,7 @@
 mod compression;
 mod engine;
 mod ocr;
+mod resize;
 mod save;
 mod ui;
 

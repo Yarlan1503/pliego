@@ -297,6 +297,19 @@ pub fn inspect_cover(path: &Path) -> Result<(usize, Result<Thumb, String>), Stri
 pub fn page_detail(path: &Path, index: usize) -> Result<Thumb, String> {
     let p = pdfium()?;
     let doc = open_pdf(&p, path)?;
+    render_page_detail(&doc, index)
+}
+
+/// Render an already-verified snapshot, not a second open of a mutable path.
+pub fn page_detail_from_bytes(bytes: &[u8], index: usize) -> Result<Thumb, String> {
+    let p = pdfium()?;
+    let doc = p
+        .load_pdf_from_byte_slice(bytes, None)
+        .map_err(|e| format!("No se pudo abrir el PDF para mostrar la vista previa: {e}"))?;
+    render_page_detail(&doc, index)
+}
+
+fn render_page_detail(doc: &PdfDocument<'_>, index: usize) -> Result<Thumb, String> {
     let page = doc
         .pages()
         .get(index as i32)

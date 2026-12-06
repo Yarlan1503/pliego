@@ -2,6 +2,11 @@
 
 [← Volver al README](README.md)
 
+## 2.0.0 — Tamaño de hoja y botones con iconos
+
+- **Tamaño de hoja** ajusta todo el PDF a A4, A3, A5, Carta, Legal o a medidas personalizadas, con comparación por hoja y exportación a una copia independiente.
+- Los botones propios de Pliego muestran solo iconos. El nombre aparece tras detener el puntero; se mantienen la navegación por teclado y los nombres accesibles.
+
 ## 0.1.9 — Ordena archivos y compara la compresión
 
 - En **Unir PDFs** y **Fotos a PDF**, arrastra una entrada dentro de la lista para reordenarla. Los rangos se actualizan y cada foto conserva su propio giro.

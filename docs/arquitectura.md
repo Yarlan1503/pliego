@@ -47,6 +47,7 @@ sequenceDiagram
 | [`src/ui.rs`](../src/ui.rs) y [`src/workbench.rs`](../src/workbench.rs) | Portada, estado de los documentos, selección y diálogo de guardado. Una sola tarea PDF se ejecuta a la vez desde la interfaz. |
 | [`src/art.rs`](../src/art.rs) y [`src/motion.rs`](../src/motion.rs) | Primera luz: iconos vectoriales, animaciones de entrada y guardado, y desplazamiento entre posiciones. |
 | [`src/engine.rs`](../src/engine.rs) | Abre y renderiza PDF con PDFium; copia, reordena y gira páginas sin volverlas imágenes. Las fotos se componen mediante `image` y PDFium. Usa `lopdf` para inspección estructural. |
+| [`src/resize.rs`](../src/resize.rs) y [`src/resize_ui.rs`](../src/resize_ui.rs) | Calculan el tamaño físico y el ajuste visible con una misma geometría para la vista previa y la copia. `lopdf` escribe la transformación y las cajas sin rasterizar el PDF. |
 | [`src/compression.rs`](../src/compression.rs) | Prepara y mide candidatos sin tocar el original. Los niveles con pérdida solo recomprimen imágenes compatibles; la publicación reutiliza los bytes medidos. |
 | [`src/ocr.rs`](../src/ocr.rs) | Renderiza páginas sin texto para Tesseract y reintegra la capa invisible. Conserva la página original como contenido visual de la copia. |
 | [`src/save.rs`](../src/save.rs) | Separa temporales y rutas públicas; protege contra sobrescritura. |

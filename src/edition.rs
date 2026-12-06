@@ -1,7 +1,7 @@
 //! Immutable output recipe. Built on edits, never from every page on each frame.
 use super::{Draft, Tool};
-use crate::{compression::SourceVersion, engine::PageSpec};
-use std::path::PathBuf;
+use crate::{compression::SourceVersion, engine::PageSpec, resize};
+use std::{path::PathBuf, sync::Arc};
 
 #[derive(PartialEq, Eq)]
 pub(super) struct Edition {
@@ -12,6 +12,7 @@ pub(super) struct Edition {
     images: Option<(&'static str, u32, String)>,
     language: Option<&'static str>,
     compression_source: Option<SourceVersion>,
+    resize: Option<(Arc<resize::Inspection>, resize::Request)>,
     pub count: usize,
     pub summary: String,
 }
@@ -23,7 +24,14 @@ impl Edition {
             .filter(|p| tool == Tool::Organize || p.selected)
             .map(|p| (p.index + 1, p.turns.rem_euclid(4)))
             .collect();
-        let count = pages.len();
+        let count = if tool == Tool::Resize {
+            d.resize
+                .inspection
+                .as_ref()
+                .map_or(0, |source| source.len())
+        } else {
+            pages.len()
+        };
         let merge_counts = if tool == Tool::Merge {
             d.files
                 .iter()
@@ -69,6 +77,7 @@ impl Edition {
                 }
             ),
             Tool::Compress => format!("Compresión: {}", d.compression_level.label()),
+            Tool::Resize => d.resize.summary(),
         };
         Self {
             files: d.files.clone(),
@@ -85,6 +94,15 @@ impl Edition {
                 .then(|| (d.format, d.dpi, d.folder_name.trim().to_owned())),
             language: (tool == Tool::Ocr).then_some(d.lang),
             compression_source: d.prepared.as_ref().map(|p| p.source_version().clone()),
+            resize: if tool == Tool::Resize {
+                d.resize
+                    .inspection
+                    .as_ref()
+                    .cloned()
+                    .zip(d.resize.request().ok())
+            } else {
+                None
+            },
             count,
             summary,
         }
@@ -102,6 +120,12 @@ impl Edition {
                 turns,
             })
             .collect()
+    }
+
+    pub fn resize_plan(&self) -> Option<(&resize::Inspection, resize::Request)> {
+        self.resize
+            .as_ref()
+            .map(|(source, request)| (source.as_ref(), *request))
     }
 
     pub fn photo_turns(&self) -> &[i32] {
