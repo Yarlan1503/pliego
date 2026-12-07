@@ -1,11 +1,11 @@
 use super::{
-    PagePreview, check_editable_doc, distinct, inspect_document, open_pdf, pdfium, write_pdf,
+    PagePreview, check_editable_bytes, distinct, inspect_document, open_pdf, open_pdf_bytes,
+    pdfium, read_pdf_bytes, write_pdf,
 };
 use pdfium_render::prelude::{PdfDocument, Pdfium};
 use sha2::{Digest, Sha256};
 use std::{
     fmt::Write as _,
-    fs,
     path::{Path, PathBuf},
 };
 
@@ -15,7 +15,7 @@ fn reviewed_bytes(
     path: &Path,
     expected: Option<PageDigest>,
 ) -> Result<(Vec<u8>, PageDigest), String> {
-    let bytes = fs::read(path).map_err(|e| format!("No se pudo leer {}: {e}", path.display()))?;
+    let bytes = read_pdf_bytes(path)?;
     let digest = Sha256::digest(&bytes).into();
     if expected.is_some_and(|before| before != digest) {
         return Err(format!(
@@ -23,18 +23,14 @@ fn reviewed_bytes(
             path.display()
         ));
     }
-    let parsed = lopdf::Document::load_mem(&bytes)
-        .map_err(|e| format!("No se pudo analizar {}: {e}", path.display()))?;
-    check_editable_doc(&parsed)?;
+    check_editable_bytes(path, &bytes)?;
     Ok((bytes, digest))
 }
 
 pub fn inspect_transfer(path: &Path) -> Result<(Vec<PagePreview>, PageDigest), String> {
     let (bytes, digest) = reviewed_bytes(path, None)?;
     let p = pdfium()?;
-    let doc = p
-        .load_pdf_from_byte_vec(bytes, None)
-        .map_err(|e| format!("No se pudo abrir {}: {e}", path.display()))?;
+    let doc = open_pdf_bytes(&p, path, bytes)?;
     let pages = inspect_document(&doc)?;
     if pages.is_empty() {
         return Err("El PDF no contiene páginas.".into());
@@ -59,9 +55,7 @@ fn checked_source<'a>(
     digest: Option<PageDigest>,
 ) -> Result<PdfDocument<'a>, String> {
     let (bytes, _) = reviewed_bytes(path, digest)?;
-    let doc = p
-        .load_pdf_from_byte_vec(bytes, None)
-        .map_err(|e| format!("No se pudo abrir {}: {e}", path.display()))?;
+    let doc = open_pdf_bytes(p, path, bytes)?;
     let count = doc.pages().len() as usize;
     if count == 0 || count != expected {
         return Err(format!(

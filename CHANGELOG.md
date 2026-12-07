@@ -2,6 +2,11 @@
 
 [← Volver al README](README.md)
 
+## 2.1.3 — Revisión de la copia
+
+- El aviso de guardado incluye las anotaciones, además de los formularios, enlaces y marcadores que conviene revisar en la copia.
+- Las herramientas de edición comparten la validación de los bytes del PDF sin cambiar la protección de los originales ni el tratamiento de documentos cifrados o firmados.
+
 ## 2.1.2 — Copias de PDF con elementos interactivos
 
 - Los formularios, enlaces, anotaciones y marcadores ya no bloquean Unir, Combinar, Organizar, Dividir, Tamaño de hoja ni Compresión. Al mover o ajustar páginas, revisa estos elementos en la copia: no todos se conservan ni funcionan igual en todos los visores.

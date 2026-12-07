@@ -6,7 +6,7 @@ No hace falta aprender una interfaz distinta para cada tarea. El **archivo de or
 
 Si vuelves a **Todas las herramientas**, puedes retomar el trabajo mientras Pliego siga abierto. Cerrar la aplicación no conserva los borradores; una copia que ya guardaste sí queda en el disco.
 
-Esta guía describe **Pliego 2.1.2**. En la portada, las tarjetas de herramientas muestran su nombre y una descripción. Los demás botones muestran solo iconos: detén el puntero unos 500 ms para ver la acción. Con el teclado, usa `Tab` para avanzar, `F1` para ver la ayuda del botón enfocado y `Enter` o `Espacio` para activarlo. Los nombres en negrita de esta guía corresponden a la ayuda de los botones o a etiquetas visibles.
+Esta guía describe **Pliego 2.1.3**. En la portada, las tarjetas de herramientas muestran su nombre y una descripción. Los demás botones muestran solo iconos: detén el puntero unos 500 ms para ver la acción. Con el teclado, usa `Tab` para avanzar, `F1` para ver la ayuda del botón enfocado y `Enter` o `Espacio` para activarlo. Los nombres en negrita de esta guía corresponden a la ayuda de los botones o a etiquetas visibles.
 
 ## Juntar dos PDF
 
@@ -62,6 +62,6 @@ En **Comprimir PDF**, pulsa **Comprobar cuánto se reduce** para ver el peso de 
 ## Si Pliego no acepta un archivo
 
 - **El nombre de destino ya existe:** prueba con otro nombre. El original y los otros archivos existentes quedan intactos.
-- **El PDF contiene formularios, enlaces o marcadores:** puedes crear una copia; comprueba los campos rellenados y los destinos de los enlaces en tu visor antes de usarla. Esto es importante al dividir o combinar, porque la página de destino puede quedar fuera de la copia.
+- **El PDF contiene formularios, enlaces, anotaciones o marcadores:** puedes crear una copia. Antes de usarla, comprueba en tu visor los campos rellenados, la posición de las anotaciones y los destinos de enlaces y marcadores. Al dividir o combinar, la página de destino puede quedar fuera de la copia.
 - **El PDF está cifrado o tiene firmas digitales:** las herramientas de edición no lo reescriben. Comprimir permite guardar una copia idéntica, sin reducirla.
 - **El resultado no se abre:** búscalo en la ubicación que se indica al guardar y comprueba que tu escritorio tiene asociada una aplicación para su formato. Si el error es de motores en Fedora, consulta [el diagnóstico de instalación](instalacion.md#diagnóstico-en-fedora).

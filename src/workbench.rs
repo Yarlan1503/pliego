@@ -1343,7 +1343,7 @@ impl App {
                 {
                     quiet(
                         ui,
-                        "Revisa los formularios, enlaces y marcadores de la copia: pueden cambiar.",
+                        "Revisa la copia: pueden cambiar formularios, enlaces, anotaciones y marcadores.",
                     );
                 }
             }

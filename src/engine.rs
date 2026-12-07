@@ -152,10 +152,26 @@ fn write_pdf(doc: &PdfDocument<'_>, path: &Path) -> Result<(), PdfiumError> {
 }
 
 fn open_editable<'a>(p: &'a Pdfium, path: &Path) -> Result<PdfDocument<'a>, String> {
-    let bytes = fs::read(path).map_err(|e| format!("No se pudo leer {}: {e}", path.display()))?;
-    let doc = lopdf::Document::load_mem(&bytes)
+    let bytes = read_pdf_bytes(path)?;
+    check_editable_bytes(path, &bytes)?;
+    open_pdf_bytes(p, path, bytes)
+}
+
+fn read_pdf_bytes(path: &Path) -> Result<Vec<u8>, String> {
+    fs::read(path).map_err(|e| format!("No se pudo leer {}: {e}", path.display()))
+}
+
+fn check_editable_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let doc = lopdf::Document::load_mem(bytes)
         .map_err(|e| format!("No se pudo analizar {}: {e}", path.display()))?;
-    check_editable_doc(&doc)?;
+    check_editable_doc(&doc)
+}
+
+fn open_pdf_bytes<'a>(
+    p: &'a Pdfium,
+    path: &Path,
+    bytes: Vec<u8>,
+) -> Result<PdfDocument<'a>, String> {
     p.load_pdf_from_byte_vec(bytes, None)
         .map_err(|e| format!("No se pudo abrir {}: {e}", path.display()))
 }
