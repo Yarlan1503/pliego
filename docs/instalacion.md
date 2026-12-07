@@ -2,11 +2,21 @@
 
 [← Volver al README](../README.md) · [Guía de uso](uso.md) · [Cómo funciona](arquitectura.md)
 
+La guía de uso de esta rama corresponde a **Pliego 2.1.1**. Las descargas oficiales de Windows y Fedora siguen siendo **0.1.9**. Si quieres probar la rama, usa el artefacto de Windows o compila el código en Fedora como se indica abajo.
+
 ## Windows de 64 bits
 
 Descarga [Pliego-0.1.9-Windows-x64.exe](https://github.com/Yarlan1503/pliego/releases/download/v0.1.9/Pliego-0.1.9-Windows-x64.exe) y ábrelo con doble clic. El archivo incluye los motores PDF y OCR y los idiomas español e inglés. No se instala, no necesita permisos de administrador y no requiere instalar el redistribuible de Visual C++ ni colocar DLL a su lado.
 
-El ejecutable no tiene firma digital, por lo que Windows puede mostrar un aviso de SmartScreen. Descárgalo solo de la publicación oficial. Ahí también está el `.sha256`; para comprobarlo en PowerShell, ejecuta `Get-FileHash .\Pliego-0.1.9-Windows-x64.exe` y compara el valor.
+El ejecutable no tiene firma digital, por lo que Windows puede mostrar un aviso de SmartScreen. Obtén la versión oficial desde GitHub Releases. Ahí también está el `.sha256`; para comprobarlo en PowerShell, ejecuta `Get-FileHash -Algorithm SHA256 .\Pliego-0.1.9-Windows-x64.exe` y compara el valor con la suma publicada.
+
+### Compilación de prueba 2.1.1 para Windows
+
+1. Inicia sesión en GitHub y abre [la ejecución que compiló Pliego 2.1.1](https://github.com/Yarlan1503/pliego/actions/runs/47719399681). En **Artifacts**, descarga `pliego-windows-x64` mientras esté disponible. Los artefactos de Actions caducan y no son releases oficiales.
+2. Extrae el ZIP. En PowerShell, desde la carpeta extraída, ejecuta `Get-FileHash -Algorithm SHA256 .\Pliego-2.1.1-Windows-x64.exe` y compara el valor con el del archivo `.sha256` incluido.
+3. Abre `Pliego-2.1.1-Windows-x64.exe`. Es un portátil de un solo archivo e incluye los motores PDF y OCR. Esa ejecución pasó las pruebas y verificó que el portátil abre, cierra y limpia su carpeta temporal en Windows.
+
+Si el artefacto caduca, alguien con permisos de escritura en el repositorio puede lanzar de nuevo el [flujo de Windows](../.github/workflows/windows.yml) desde **Actions → Pliego portable para Windows → Run workflow**. Selecciona la rama que contiene la revisión que quieres compilar y comprueba el commit de la nueva ejecución.
 
 ## Fedora 45 en x86_64
 
@@ -30,7 +40,7 @@ No separes `runtime/` del ejecutable. Incluye PDFium, el ejecutable de Tesseract
 Necesitas **Rust estable y Cargo**, Git, un enlazador de C y las utilidades `curl`, `sha256sum`, `tar`, `dnf` (con el subcomando `download`), `rpmkeys`, `rpm2cpio`, `cpio` y `python3`. La preparación necesita conexión para descargar las dependencias; **usar Pliego después no requiere subir archivos ni conectarse a un servidor**.
 
 ```bash
-git clone https://github.com/Yarlan1503/pliego.git
+git clone --branch feat/pliego-dividir-combinar https://github.com/Yarlan1503/pliego.git
 cd pliego
 bash scripts/prepare-fedora-runtime.sh
 bash scripts/package-fedora.sh

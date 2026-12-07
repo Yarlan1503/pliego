@@ -32,29 +32,22 @@ Un comprobante y su anexo tienen que viajar juntos. Un escaneo llegó de cabeza.
 | **PDF a imágenes** | Exporta las páginas elegidas como JPG o PNG en una carpeta nueva. |
 | **Reconocer texto** | Añade a un escaneo una capa de texto que puedes buscar y copiar, en español, inglés o ambos. |
 
-La portada reúne las herramientas en una cuadrícula adaptable, con icono, nombre y descripción en cada tarjeta. Los demás botones muestran solo iconos: deja el puntero quieto sobre uno para ver qué hace. Prueba [combinar páginas entre dos PDF](docs/uso.md#combinar-páginas-entre-dos-pdf) o [dividir un PDF](docs/uso.md#dividir-un-pdf).
+La portada reúne las herramientas en una cuadrícula adaptable, con icono, nombre y descripción en cada tarjeta. Los demás botones muestran solo iconos: deja el puntero sobre uno para ver qué hace, o enfócalo con `Tab` y pulsa `F1`. La guía explica cómo [cambiar el tamaño de hoja](docs/uso.md#cambiar-el-tamaño-de-hoja), [dividir un PDF](docs/uso.md#dividir-un-pdf) y [combinar páginas de dos PDF](docs/uso.md#combinar-páginas-entre-dos-pdf).
 
 ## Descargar Pliego
 
-La guía de uso describe el código de Pliego 2. Las siguientes son las descargas publicadas de Pliego 0.1.9 y no incluyen estos cambios.
+Esta rama y su guía describen **Pliego 2.1.1**. La última publicación oficial sigue siendo **0.1.9** y no incluye las novedades de Pliego 2.
 
 - **Windows de 64 bits:** [descarga el `.exe` de Pliego 0.1.9](https://github.com/Yarlan1503/pliego/releases/download/v0.1.9/Pliego-0.1.9-Windows-x64.exe) y ábrelo con doble clic. No necesitas instalar nada.
 - **Fedora 45, x86_64:** [descarga y extrae el paquete de Pliego 0.1.9](https://github.com/Yarlan1503/pliego/releases/download/v0.1.9/Pliego-0.1.9-Fedora-x86_64.tar.gz). Abre **Pliego** sin separar `runtime/` del ejecutable.
 
-Las sumas de verificación están en [la publicación de Pliego 0.1.9](https://github.com/Yarlan1503/pliego/releases/tag/v0.1.9). Para compilar en Fedora, usa Rust estable, Git y las utilidades de [la guía de instalación](docs/instalacion.md):
+Las sumas de verificación están en [la publicación de Pliego 0.1.9](https://github.com/Yarlan1503/pliego/releases/tag/v0.1.9).
 
-```bash
-git clone https://github.com/Yarlan1503/pliego.git
-cd pliego
-bash scripts/prepare-fedora-runtime.sh
-bash scripts/package-fedora.sh
-```
-
-El paquete y su suma SHA-256 quedan en `dist/`. Tras extraerlo, abre **Pliego** y conserva `runtime/` a su lado. Ahí van PDFium y Tesseract: se preparan al construir el paquete, no cada vez que lo usas.
+Para probar **2.1.1**, usa la [compilación de Windows x64 en GitHub Actions](docs/instalacion.md#compilación-de-prueba-211-para-windows) mientras el artefacto esté disponible, o [compila esta rama en Fedora](docs/instalacion.md#compilar-en-fedora).
 
 ## Antes de guardar
 
-- **La copia no reemplaza nada.** Si el nombre elegido ya existe —incluido el del original—, elige otro. Al exportar imágenes, Pliego crea una carpeta nueva.
+- **La copia no reemplaza nada.** Si el nombre elegido ya existe —incluido el del original—, elige otro. Al exportar imágenes o dividir cada N páginas, Pliego crea una carpeta nueva.
 - **Si mover páginas puede romper el documento, Pliego se detiene.** Algunas operaciones no aceptan PDF con firmas, formularios, marcadores, enlaces u otras estructuras que no puedan conservarse con garantías.
 - **El OCR no sustituye una revisión.** Omite las páginas que ya contienen texto, aunque también tengan una imagen escaneada. Comprueba los nombres, fechas y números que importen.
 

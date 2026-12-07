@@ -6,7 +6,7 @@ No hace falta aprender una interfaz distinta para cada tarea. El **archivo de or
 
 Si vuelves a **Todas las herramientas**, puedes retomar el trabajo mientras Pliego siga abierto. Cerrar la aplicación no conserva los borradores; una copia que ya guardaste sí queda en el disco.
 
-En la portada, las tarjetas de herramientas muestran su nombre y una descripción. Los demás botones muestran solo iconos: detén el puntero unos 500 ms para ver la acción. Con el teclado, usa `Tab` para avanzar, `F1` para ver la ayuda del botón de icono y `Enter` o `Espacio` para activarlo.
+Esta guía describe **Pliego 2.1.1**. En la portada, las tarjetas de herramientas muestran su nombre y una descripción. Los demás botones muestran solo iconos: detén el puntero unos 500 ms para ver la acción. Con el teclado, usa `Tab` para avanzar, `F1` para ver la ayuda del botón enfocado y `Enter` o `Espacio` para activarlo. Los nombres en negrita de esta guía corresponden a la ayuda de los botones o a etiquetas visibles.
 
 ## Juntar dos PDF
 
@@ -26,19 +26,25 @@ Si guardas las páginas 2 y 4 y después marcas también la 3, la última copia 
 
 ## Dividir un PDF
 
-- **Páginas marcadas:** selecciona hojas; la copia las guarda en el orden original. Usa **Solo marcadas** para revisar la selección.
-- **Un rango:** escribe la primera y la última página, ambas incluidas. Por ejemplo, de 3 a 5 genera una copia de tres páginas.
-- **Cada N páginas:** escribe cuántas páginas van en cada archivo y el nombre de una carpeta nueva. Un PDF de cinco páginas dividido cada dos produce partes de 2, 2 y 1 página. Pliego no utiliza una carpeta ya existente.
+Abre **Dividir PDF**, pulsa **Elegir PDF** y selecciona un modo en **Cómo dividir el PDF**:
+
+- **Páginas marcadas:** selecciona hojas y usa **Solo marcadas** para revisarlas. **Guardar una copia…** crea un PDF con las páginas elegidas en el orden original.
+- **Un rango:** escribe la primera página en **Desde** y la última en **Hasta**. Ambas se incluyen. Por ejemplo, de 3 a 5 genera un PDF de tres páginas.
+- **Cada N páginas:** completa **Páginas por archivo** y **Carpeta nueva**. Al guardar, elige dónde crear esa carpeta. Un PDF de cinco páginas dividido cada dos produce tres archivos numerados con 2, 2 y 1 página. Pliego no utiliza una carpeta ya existente.
 
 ## Combinar páginas entre dos PDF
 
-**Unir PDFs** concatena documentos enteros. **Combinar PDFs** tiene dos paneles: elige el PDF **receptor** y el **donante**, del que tomarás algunas páginas. Marca varias páginas del donante y arrástralas juntas hasta la línea de inserción del receptor. También puedes activar una página receptora y usar los botones para copiar antes o después. Reordena las hojas del receptor con el ratón o con los botones de mover. Al guardar, Pliego escribe un único PDF nuevo: ninguno de los dos originales se modifica.
+**Unir PDFs** junta documentos enteros. **Combinar PDFs** copia hojas de un documento a otro:
+
+1. Abre el **Receptor** a la izquierda y el **Donante** a la derecha. Marca las páginas que quieras copiar del donante.
+2. Arrastra una de las páginas marcadas hasta la línea de inserción del receptor: Pliego copiará todas las marcadas a ese punto. También puedes activar una página receptora y usar **Copiar antes de la página activa** o **Copiar después de la página activa**. Sin página activa, los botones copian al principio o al final.
+3. Reordena las páginas en el receptor. Puedes quitar una hoja copiada del donante o deshacer el último cambio. **Guardar una copia…** crea un único PDF nuevo sin modificar ninguno de los dos originales.
 
 ## Cambiar el tamaño de hoja
 
 1. Abre **Tamaño de hoja** (una hoja con cotas) y usa **Elegir PDF**.
 2. Elige **A4**, **A3**, **A5**, **Carta** o **Legal**. Por defecto se conserva la orientación de cada hoja. Puedes forzar **Vertical** u **Horizontal** para toda la copia. En **Personalizado**, introduce el ancho y el alto exactos, de 10 a 2000 mm por lado, con coma o punto decimal.
-3. Compara **Antes** y **Después**; en una ventana pequeña puedes desplazarte en el panel de origen. Las flechas recorren las hojas sin cambiar el ajuste. Pliego centra y escala proporcionalmente el contenido visible; si la proporción cambia, quedan márgenes. No es un cambio de zoom ni vuelve a distribuir el texto.
+3. Compara **Antes** y **Después**; en una ventana pequeña puedes desplazarte en el panel de origen. Las flechas recorren las hojas sin cambiar el ajuste. Pliego centra y escala proporcionalmente el contenido visible: si la proporción cambia, quedan márgenes. No modifica el zoom ni redistribuye el texto. El texto seleccionable sigue siendo texto.
 4. Usa **Guardar una copia…**. Se ajustan todas las hojas y no se cambia su orden. El PDF de origen no se toca. Pliego se detiene si encuentra firmas, cifrado o elementos cuya fidelidad no pueda garantizar, como patrones de relleno, cajas de imprenta o escalas de página especiales.
 
 ## Fotos e imágenes
@@ -57,4 +63,4 @@ En **Comprimir PDF**, pulsa **Comprobar cuánto se reduce** para ver el peso de 
 
 - **El nombre de destino ya existe:** prueba con otro nombre. El original y los otros archivos existentes quedan intactos.
 - **El PDF tiene estructuras que Pliego no puede conservar al reordenar:** usa una copia ordinaria si tienes una, o trabaja el original con una herramienta que admita ese tipo de PDF. Pliego no elimina en silencio firmas, formularios o marcadores para forzar la operación.
-- **El resultado no se abre:** búscalo en la ubicación que se indica al guardar y comprueba que tu escritorio tiene asociada una aplicación para su formato. Si el error es de motores, consulta [el diagnóstico de instalación](instalacion.md#diagnóstico).
+- **El resultado no se abre:** búscalo en la ubicación que se indica al guardar y comprueba que tu escritorio tiene asociada una aplicación para su formato. Si el error es de motores en Fedora, consulta [el diagnóstico de instalación](instalacion.md#diagnóstico-en-fedora).

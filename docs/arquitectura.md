@@ -16,12 +16,12 @@ flowchart LR
 
 ## Cómo se guarda una copia
 
-Hay dos rutas, según si el resultado es un solo archivo o varias imágenes. Las dos mantienen al motor lejos del archivo de origen como destino.
+Hay dos rutas: un PDF nuevo o una carpeta nueva de imágenes o partes de PDF. En ninguna de ellas se entrega un original al motor como destino de escritura.
 
 1. **Plan.** La interfaz toma el orden y las páginas de su estado actual. Cuando cambias una posición, el modelo se actualiza una vez; la animación dibuja el trayecto hasta ese orden. No calcula un orden distinto para la exportación.
-2. **Temporal.** Para un PDF, `save::pdf_copy` dirige el motor a un temporal en el directorio de destino. Para imágenes, `save::folder` reúne las salidas en un directorio temporal.
+2. **Temporal.** Para un PDF, `save::pdf_copy` dirige el motor a un temporal en el directorio de destino. Para exportar imágenes o dividir cada N páginas, `save::folder` reúne las salidas en un directorio temporal.
 3. **Comprobación.** Pliego registra los errores de escritura del motor PDFium, aunque el motor devuelva éxito. La ruta PDF verifica además que la copia no esté vacía y que contenga una cabecera PDF. Es un filtro básico, no una validación completa de fidelidad. Las pruebas vuelven a leer las salidas para comprobar páginas, orientación y texto.
-4. **Publicación.** El archivo se publica con una operación que no sustituye un nombre existente, aun si otro proceso lo crea mientras Pliego trabaja. La exportación de imágenes reserva exclusivamente una carpeta nueva. Si falla una operación antes de publicar, no se anuncia una copia exitosa.
+4. **Publicación.** El archivo se publica con una operación que no sustituye un nombre existente, aun si otro proceso lo crea mientras Pliego trabaja. En salidas múltiples, `save::folder` reserva un nombre de carpeta nuevo y publica cada archivo sin reemplazar. Si falla durante la publicación, intenta retirar los archivos que llegó a crear e informa el error.
 5. **Resultado.** La confirmación describe el plan que realmente se guardó, no el que esté visible después de una edición. Los borradores y la referencia a la última copia se mantienen en la memoria de la aplicación durante la sesión; no se crea un archivo de borrador en el disco.
 
 ```mermaid
@@ -45,7 +45,8 @@ sequenceDiagram
 | :--- | :--- |
 | [`src/main.rs`](../src/main.rs) | Punto de entrada; inicia la ventana o comprueba la versión y los motores. |
 | [`src/ui.rs`](../src/ui.rs) y [`src/workbench.rs`](../src/workbench.rs) | Portada, estado de los documentos, selección y diálogo de guardado. Una sola tarea PDF se ejecuta a la vez desde la interfaz. |
-| [`assets/`](../assets) y [`src/art.rs`](../src/art.rs) | La marca y los iconos se dibujan en SVG. Pliego rasteriza cada icono al tamaño físico que muestra y reutiliza la textura; Windows deriva el `.ico` del mismo logotipo. |
+| [`assets/`](../assets) y [`src/art.rs`](../src/art.rs) | Marca e iconos SVG, botones con nombres accesibles y ayuda, y alineación de controles. Pliego rasteriza cada icono al tamaño físico que muestra y reutiliza la textura; Windows deriva el `.ico` del mismo logotipo. |
+| [`src/edition.rs`](../src/edition.rs) | Describe la edición preparada para guardar. El resultado conserva ese plan aunque después cambie la selección del borrador. |
 | [`src/split_ui.rs`](../src/split_ui.rs), [`src/combine_ui.rs`](../src/combine_ui.rs) y [`src/page_transfer.rs`](../src/page_transfer.rs) | División y composición mediante planes de páginas. El motor importa páginas sin rasterizar; la salida se escribe en temporales antes de publicarse. |
 | [`src/motion.rs`](../src/motion.rs) | Animaciones de entrada, guardado y desplazamiento entre posiciones. |
 | [`src/engine.rs`](../src/engine.rs) | Abre y renderiza PDF con PDFium; copia, reordena y gira páginas sin volverlas imágenes. Las fotos se componen mediante `image` y PDFium. Usa `lopdf` para inspección estructural. |
@@ -69,4 +70,6 @@ cargo clippy --release --locked --all-targets --no-deps -- -D warnings
 cargo test --locked
 ```
 
-Después, en Fedora x86_64, prepara los motores y ejecuta [`scripts/package-fedora.sh`](../scripts/package-fedora.sh), tal como explica [la guía de instalación](instalacion.md). Así se prueban también PDFium y Tesseract en la misma disposición de archivos del paquete. Para verificar la interfaz, usa un PDF de seis hojas identificables: guarda la 2 y la 4, marca también la 3 y comprueba que la última copia sigue siendo la de dos páginas. Repite con el destino ocupado y tras volver a la portada. Prueba también la ventana de 560 × 480 para comprobar que la salida queda al alcance sin cubrir las miniaturas.
+En Fedora x86_64, prepara los motores y ejecuta [`scripts/package-fedora.sh`](../scripts/package-fedora.sh), tal como explica [la guía de instalación](instalacion.md). Así se prueban PDFium y Tesseract en la disposición de archivos del paquete. En Windows, el [flujo de Actions](../.github/workflows/windows.yml) compila, ejecuta las pruebas con los motores y comprueba la apertura, el cierre y la limpieza del portátil.
+
+Para revisar cambios de interfaz, comprueba los selectores de **Tamaño de hoja** en una ventana amplia y a 560 × 480: cada fila debe mantener alineados los iconos y sus etiquetas. En **Dividir PDF**, usa un documento con hojas identificables, guarda las páginas 2 y 4 y luego marca también la 3: la copia anterior no debe cambiar. Repite con el destino ocupado y comprueba que no se sobrescriba.
