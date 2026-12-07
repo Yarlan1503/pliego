@@ -238,7 +238,7 @@ pub fn prepare(input: &Path) -> Result<Prepared, String> {
     let doc = lopdf::Document::load_from(&mut original)
         .map_err(|e| format!("No se pudo analizar el PDF: {e}"))?;
     let before = stamp.len;
-    let (measurements, reduced) = measure_levels(&doc, input, before)?;
+    let (measurements, reduced) = measure_levels(&doc, before)?;
     let prepared = Prepared {
         before,
         measurements,
@@ -258,8 +258,8 @@ pub fn prepare(input: &Path) -> Result<Prepared, String> {
 
 type Measures = ([Measurement; 3], [Option<File>; 3]);
 
-fn measure_levels(doc: &lopdf::Document, input: &Path, before: u64) -> Result<Measures, String> {
-    let protected = engine::check_editable_doc(doc, input).is_err();
+fn measure_levels(doc: &lopdf::Document, before: u64) -> Result<Measures, String> {
+    let protected = engine::check_editable_doc(doc).is_err();
     let mut best = Measurement {
         after: before,
         outcome: if protected {
@@ -356,7 +356,7 @@ mod tests {
     use super::*;
     use lopdf::{Document, Stream, dictionary};
 
-    fn fixture(path: &Path, large: bool, protected: bool) {
+    fn fixture(path: &Path, large: bool, form: bool) {
         let mut doc = Document::with_version("1.5");
         let pages = doc.new_object_id();
         let content = doc.add_object(Stream::new(
@@ -369,8 +369,12 @@ mod tests {
             dictionary! {"Type" => "Pages", "Count" => 1, "Kids" => vec![page.into()]}.into(),
         );
         let mut catalog = dictionary! {"Type" => "Catalog", "Pages" => pages};
-        if protected {
-            catalog.set("AcroForm", dictionary! {});
+        if form {
+            let field = doc.add_object(dictionary! {"FT" => "Tx", "T" => lopdf::Object::string_literal("nombre"), "V" => lopdf::Object::string_literal("Nolan")});
+            catalog.set(
+                "AcroForm",
+                dictionary! {"Fields" => vec![lopdf::Object::Reference(field)]},
+            );
         }
         let root = doc.add_object(catalog);
         doc.trailer.set("Root", root);
@@ -379,14 +383,14 @@ mod tests {
 
     #[test]
     fn publish_reuses_candidate_and_protects_existing_files() {
-        for (large, protected, expected) in [
+        for (large, form, expected) in [
             (true, false, Outcome::Reduced),
             (false, false, Outcome::Unchanged),
-            (true, true, Outcome::Protected),
+            (true, true, Outcome::Reduced),
         ] {
             let dir = tempfile::tempdir().unwrap();
             let source = dir.path().join("origen.pdf");
-            fixture(&source, large, protected);
+            fixture(&source, large, form);
             let original = fs::read(&source).unwrap();
             let prepared = prepare(&source).unwrap();
             assert_eq!(prepared.measurement(Level::Lossless).outcome, expected);
@@ -409,7 +413,25 @@ mod tests {
             );
             if expected == Outcome::Reduced {
                 assert!(prepared.measurement(Level::Lossless).after < prepared.before);
-                assert_eq!(Document::load(&b).unwrap().get_pages().len(), 1);
+                let saved = Document::load(&b).unwrap();
+                assert_eq!(saved.get_pages().len(), 1);
+                if form {
+                    let original = Document::load(&source).unwrap();
+                    let form = saved.catalog().unwrap().get(b"AcroForm").unwrap();
+                    assert_eq!(form, original.catalog().unwrap().get(b"AcroForm").unwrap());
+                    let fields = form
+                        .as_dict()
+                        .unwrap()
+                        .get(b"Fields")
+                        .unwrap()
+                        .as_array()
+                        .unwrap();
+                    let field = fields[0].as_reference().unwrap();
+                    assert_eq!(
+                        saved.get_object(field).unwrap(),
+                        original.get_object(field).unwrap()
+                    );
+                }
             } else {
                 assert_eq!(candidate, original);
             }

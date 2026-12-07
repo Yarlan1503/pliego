@@ -25,7 +25,7 @@ fn reviewed_bytes(
     }
     let parsed = lopdf::Document::load_mem(&bytes)
         .map_err(|e| format!("No se pudo analizar {}: {e}", path.display()))?;
-    check_editable_doc(&parsed, path)?;
+    check_editable_doc(&parsed)?;
     Ok((bytes, digest))
 }
 
@@ -203,6 +203,86 @@ mod tests {
     use std::hash::{DefaultHasher, Hash, Hasher};
     use std::{fs, path::Path};
 
+    #[test]
+    #[ignore = "requires the bundled PDFium runtime"]
+    fn interactive_pdf_can_be_reviewed_and_processed_as_a_copy() {
+        use crate::engine::{PageSpec, arrange, extract_pages, inspect_transfer, merge};
+        let dir = tempfile::tempdir().unwrap();
+        let inputs = [
+            dir.path().join("interactive.pdf"),
+            dir.path().join("other.pdf"),
+        ];
+        fixture(&inputs[0], "A", 2);
+        fixture(&inputs[1], "B", 2);
+        let mut pdf = Document::load(&inputs[0]).unwrap();
+        let page = pdf.get_pages()[&1];
+        let link = pdf.add_object(dictionary! {
+            "Type" => "Annot", "Subtype" => "Link",
+            "Rect" => vec![10.into(), 20.into(), 80.into(), 40.into()],
+            "A" => dictionary! {"S" => "URI", "URI" => Object::string_literal("https://example.invalid/")},
+        });
+        let widget = pdf.add_object(dictionary! {
+            "Type" => "Annot", "Subtype" => "Widget", "FT" => "Tx",
+            "T" => Object::string_literal("Campo de prueba"), "P" => page,
+            "Rect" => vec![20.into(), 45.into(), 90.into(), 60.into()],
+        });
+        pdf.get_dictionary_mut(page).unwrap().set(
+            "Annots",
+            vec![Object::Reference(link), Object::Reference(widget)],
+        );
+        pdf.catalog_mut().unwrap().set(
+            "AcroForm",
+            dictionary! {"Fields" => vec![Object::Reference(widget)]},
+        );
+        pdf.save(&inputs[0]).unwrap();
+        let original = fs::read(&inputs[0]).unwrap();
+        let (pages, digest) = inspect_transfer(&inputs[0])
+            .expect("un enlace y un formulario no deben bloquear la apertura");
+        assert_eq!(pages.len(), 2);
+        let out = dir.path().join("extracted.pdf");
+        extract_pages(&inputs[0], 2, digest, &[0], &out).unwrap();
+        assert_pages(&out, &[("A", 0)]);
+        let out = dir.path().join("combined.pdf");
+        combine_pages(
+            &inputs,
+            [2, 2],
+            [Some(digest), None],
+            &[(1, 0), (0, 0)],
+            &out,
+        )
+        .unwrap();
+        assert_pages(&out, &[("B", 0), ("A", 0)]);
+        let out = dir.path().join("merged.pdf");
+        merge(&inputs, &[2, 2], &out).unwrap();
+        assert_pages(&out, &[("A", 0), ("A", 1), ("B", 0), ("B", 1)]);
+        let out = dir.path().join("arranged.pdf");
+        arrange(
+            &inputs[0],
+            &[
+                PageSpec { index: 1, turns: 0 },
+                PageSpec { index: 0, turns: 0 },
+            ],
+            &out,
+        )
+        .unwrap();
+        assert_pages(&out, &[("A", 1), ("A", 0)]);
+        let out = dir.path().join("parts");
+        assert_eq!(
+            crate::save::folder(&out, |stage| split_every(
+                &inputs[0],
+                2,
+                Some(digest),
+                1,
+                stage
+            ))
+            .unwrap(),
+            2
+        );
+        assert_pages(&out.join("parte-001.pdf"), &[("A", 0)]);
+        assert_pages(&out.join("parte-002.pdf"), &[("A", 1)]);
+        assert_eq!(fs::read(&inputs[0]).unwrap(), original);
+    }
+
     fn fixture(path: &Path, prefix: &str, n: usize) {
         let mut doc = Document::with_version("1.5");
         let tree = doc.new_object_id();
@@ -375,18 +455,23 @@ mod tests {
         assert!(split_every(&inputs[0], 2, None, 1, dir.path()).is_err());
         assert_eq!(fs::read(occupied).unwrap(), b"existing");
         let mut pdf = Document::load(&inputs[1]).unwrap();
-        pdf.catalog_mut().unwrap().set("OpenAction", Object::Null);
+        let sig = pdf.add_object(
+            dictionary! {"Type" => "Sig", "ByteRange" => vec![0.into(),1.into(),2.into(),3.into()]},
+        );
+        pdf.catalog_mut()
+            .unwrap()
+            .set("Perms", dictionary! {"DocMDP" => sig});
         pdf.save(&inputs[1]).unwrap();
         assert!(
             combine_pages(&inputs, [2, 2], [None; 2], &[(0, 0)], &out)
                 .unwrap_err()
-                .contains("interactivas")
+                .contains("firmas digitales")
         );
         assert!(!out.exists());
         assert!(
             crate::save::folder(&folder, |s| split_every(&inputs[1], 2, None, 1, s))
                 .unwrap_err()
-                .contains("interactivas")
+                .contains("firmas digitales")
         );
         assert!(!folder.exists());
     }

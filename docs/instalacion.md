@@ -2,7 +2,7 @@
 
 [← Volver al README](../README.md) · [Guía de uso](uso.md) · [Cómo funciona](arquitectura.md)
 
-La guía de uso de esta rama corresponde a **Pliego 2.1.1**. Las descargas oficiales de Windows y Fedora siguen siendo **0.1.9**. Si quieres probar la rama, usa el artefacto de Windows o compila el código en Fedora como se indica abajo.
+La guía de esta rama corresponde a **Pliego 2.1.2**. Las descargas oficiales de Windows y Fedora siguen siendo **0.1.9**. El artefacto de prueba de Windows descrito abajo corresponde a **2.1.1**; no incluye los cambios de esta rama sobre PDF interactivos.
 
 ## Windows de 64 bits
 

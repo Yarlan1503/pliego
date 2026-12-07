@@ -2,6 +2,11 @@
 
 [← Volver al README](README.md)
 
+## 2.1.2 — Copias de PDF con elementos interactivos
+
+- Los formularios, enlaces, anotaciones y marcadores ya no bloquean Unir, Combinar, Organizar, Dividir, Tamaño de hoja ni Compresión. Al mover o ajustar páginas, revisa estos elementos en la copia: no todos se conservan ni funcionan igual en todos los visores.
+- Tamaño de hoja recoloca los rectángulos de enlaces, campos y otras anotaciones junto al contenido. Los originales se mantienen intactos; los PDF cifrados o con firmas digitales no se reescriben.
+
 ## 2.1.1 — Controles alineados
 
 - Los selectores y sus etiquetas quedan en la misma línea en Tamaño de hoja, Dividir PDF, Compresión, exportación de imágenes y Reconocer texto. Las filas se mantienen alineadas cuando se envuelven en ventanas estrechas.

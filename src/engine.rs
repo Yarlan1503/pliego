@@ -151,42 +151,42 @@ fn write_pdf(doc: &PdfDocument<'_>, path: &Path) -> Result<(), PdfiumError> {
     write_pdf_to(doc, fs::File::create(path).map_err(PdfiumError::IoError)?)
 }
 
-// PDFium page import does not preserve document-level interactive structures. Refuse
-// those rather than silently producing a misleading document. This is deliberately conservative.
-fn check_editable(path: &Path) -> Result<(), String> {
-    let doc = lopdf::Document::load(path).map_err(|e| {
-        format!(
-            "No se pudo analizar {} para editarlo con seguridad: {e}",
-            path.display()
-        )
-    })?;
-    check_editable_doc(&doc, path)
+fn open_editable<'a>(p: &'a Pdfium, path: &Path) -> Result<PdfDocument<'a>, String> {
+    let bytes = fs::read(path).map_err(|e| format!("No se pudo leer {}: {e}", path.display()))?;
+    let doc = lopdf::Document::load_mem(&bytes)
+        .map_err(|e| format!("No se pudo analizar {}: {e}", path.display()))?;
+    check_editable_doc(&doc)?;
+    p.load_pdf_from_byte_vec(bytes, None)
+        .map_err(|e| format!("No se pudo abrir {}: {e}", path.display()))
 }
 
-pub(crate) fn check_editable_doc(doc: &lopdf::Document, path: &Path) -> Result<(), String> {
+pub(crate) fn check_editable_doc(doc: &lopdf::Document) -> Result<(), String> {
     if doc.is_encrypted() || doc.was_encrypted() {
         return Err("No se pueden editar PDF cifrados o protegidos.".into());
     }
-    for obj in doc.objects.values() {
+    // A signature authenticates the original bytes, unlike ordinary form fields.
+    let mut pending: Vec<_> = doc.objects.values().collect();
+    while let Some(obj) = pending.pop() {
         let dict = match obj {
-            lopdf::Object::Dictionary(d) => Some(d),
-            lopdf::Object::Stream(s) => Some(&s.dict),
-            _ => None,
+            lopdf::Object::Dictionary(d) => d,
+            lopdf::Object::Stream(s) => &s.dict,
+            lopdf::Object::Array(items) => {
+                pending.extend(items);
+                continue;
+            }
+            _ => continue,
         };
-        if dict.is_some_and(|dict| {
-            dict.iter().any(|(key, value)| match key.as_slice() {
-                b"AcroForm" | b"XFA" | b"Outlines" | b"Annots" | b"OpenAction" | b"AA"
-                | b"ByteRange" | b"Perms" | b"Dests" | b"Names" | b"StructTreeRoot"
-                | b"OCProperties" => true,
-                b"FT" => value.as_name().ok() == Some(b"Sig"),
-                _ => false,
+        if dict.has(b"ByteRange")
+            || [b"Type".as_slice(), b"FT"].into_iter().any(|key| {
+                dict.get_deref(key, doc)
+                    .ok()
+                    .and_then(|value| value.as_name().ok())
+                    .is_some_and(|name| matches!(name, b"Sig" | b"DocTimeStamp"))
             })
-        }) {
-            return Err(format!(
-                "No se puede editar {} sin riesgo de perder firmas, formularios, marcadores, enlaces u otras funciones interactivas.",
-                path.display()
-            ));
+        {
+            return Err("No se pueden editar PDF con firmas digitales o campos de firma.".into());
         }
+        pending.extend(dict.iter().map(|(_, value)| value));
     }
     Ok(())
 }
@@ -337,14 +337,13 @@ pub fn merge(inputs: &[PathBuf], expected_counts: &[usize], out: &Path) -> Resul
     }
     for path in inputs {
         distinct(path, out)?;
-        check_editable(path)?;
     }
     let p = pdfium()?;
     let mut result = p
         .create_new_pdf()
         .map_err(|e| format!("No se pudo crear el PDF: {e}"))?;
     for (path, &expected) in inputs.iter().zip(expected_counts) {
-        let source = open_pdf(&p, path)?;
+        let source = open_editable(&p, path)?;
         let actual = source.pages().len() as usize;
         if actual == 0 || actual != expected {
             let name = path
@@ -368,9 +367,8 @@ pub fn arrange(input: &Path, pages: &[PageSpec], out: &Path) -> Result<(), Strin
     if pages.is_empty() {
         return Err("Seleccione al menos una página.".into());
     }
-    check_editable(input)?;
     let p = pdfium()?;
-    let source = open_pdf(&p, input)?;
+    let source = open_editable(&p, input)?;
     let mut result = p
         .create_new_pdf()
         .map_err(|e| format!("No se pudo crear el PDF: {e}"))?;
@@ -662,7 +660,11 @@ mod tests {
         doc.trailer.set("Root", Object::Reference(root));
         doc.add_object(dictionary! { "Type" => "Sig", "ByteRange" => vec![Object::Integer(0), Object::Integer(1), Object::Integer(2), Object::Integer(3)] });
         doc.save(&input).unwrap();
-        assert!(check_editable(&input).is_err());
+        assert!(
+            check_editable_doc(&lopdf::Document::load(&input).unwrap())
+                .unwrap_err()
+                .contains("firmas digitales")
+        );
         let prepared = crate::compression::prepare(&input).unwrap();
         for level in crate::compression::Level::ALL {
             let measured = prepared.measurement(level);

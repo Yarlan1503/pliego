@@ -36,19 +36,19 @@ La portada reúne las herramientas en una cuadrícula adaptable, con icono, nomb
 
 ## Descargar Pliego
 
-Esta rama y su guía describen **Pliego 2.1.1**. La última publicación oficial sigue siendo **0.1.9** y no incluye las novedades de Pliego 2.
+Esta rama y su guía describen **Pliego 2.1.2**. La última publicación oficial sigue siendo **0.1.9** y no incluye las novedades de Pliego 2.
 
 - **Windows de 64 bits:** [descarga el `.exe` de Pliego 0.1.9](https://github.com/Yarlan1503/pliego/releases/download/v0.1.9/Pliego-0.1.9-Windows-x64.exe) y ábrelo con doble clic. No necesitas instalar nada.
 - **Fedora 45, x86_64:** [descarga y extrae el paquete de Pliego 0.1.9](https://github.com/Yarlan1503/pliego/releases/download/v0.1.9/Pliego-0.1.9-Fedora-x86_64.tar.gz). Abre **Pliego** sin separar `runtime/` del ejecutable.
 
 Las sumas de verificación están en [la publicación de Pliego 0.1.9](https://github.com/Yarlan1503/pliego/releases/tag/v0.1.9).
 
-Para probar **2.1.1**, usa la [compilación de Windows x64 en GitHub Actions](docs/instalacion.md#compilación-de-prueba-211-para-windows) mientras el artefacto esté disponible, o [compila esta rama en Fedora](docs/instalacion.md#compilar-en-fedora).
+Para probar esta rama, [compila el código en Fedora](docs/instalacion.md#compilar-en-fedora). La [compilación previa 2.1.1 para Windows x64](docs/instalacion.md#compilación-de-prueba-211-para-windows) está en GitHub Actions mientras su artefacto siga disponible.
 
 ## Antes de guardar
 
 - **La copia no reemplaza nada.** Si el nombre elegido ya existe —incluido el del original—, elige otro. Al exportar imágenes o dividir cada N páginas, Pliego crea una carpeta nueva.
-- **Si mover páginas puede romper el documento, Pliego se detiene.** Algunas operaciones no aceptan PDF con firmas, formularios, marcadores, enlaces u otras estructuras que no puedan conservarse con garantías.
+- **Revisa los elementos interactivos en la copia.** Los PDF con formularios, marcadores o enlaces se pueden procesar, pero al mover o ajustar páginas algunos elementos pueden perderse o dejar de funcionar. Las operaciones de edición siguen sin reescribir PDF cifrados o con firmas digitales.
 - **El OCR no sustituye una revisión.** Omite las páginas que ya contienen texto, aunque también tengan una imagen escaneada. Comprueba los nombres, fechas y números que importen.
 
 Si quieres entender cómo se protege el original, [el recorrido del guardado](docs/arquitectura.md#cómo-se-guarda-una-copia) lo muestra paso a paso.

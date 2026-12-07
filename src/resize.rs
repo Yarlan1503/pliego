@@ -342,8 +342,8 @@ fn reject_paint_patterns(doc: &Document) -> R<()> {
     Ok(())
 }
 
-fn pages(doc: &Document, path: &Path) -> R<Vec<Page>> {
-    crate::engine::check_editable_doc(doc, path)?;
+fn pages(doc: &Document) -> R<Vec<Page>> {
+    crate::engine::check_editable_doc(doc)?;
     reject_paint_patterns(doc)?;
     let catalog = doc.catalog().map_err(err)?;
     if catalog
@@ -380,7 +380,7 @@ fn load(bytes: &[u8]) -> R<Document> {
 pub(crate) fn inspect(path: &Path) -> R<Inspection> {
     let bytes: Arc<[u8]> = fs::read(path).map_err(err)?.into();
     let doc = load(&bytes)?;
-    let pages = pages(&doc, path)?;
+    let pages = pages(&doc)?;
     let mut checked = HashSet::new();
     for (i, p) in pages.iter().enumerate() {
         if checked.insert(p.contents.as_slice()) {
@@ -395,22 +395,118 @@ pub(crate) fn inspect(path: &Path) -> R<Inspection> {
 fn stream(doc: &mut Document, data: Vec<u8>) -> ObjectId {
     doc.add_object(Stream::new(Dictionary::new(), data))
 }
-fn prefix(page: &Page, fit: &Fit) -> Vec<u8> {
+fn transform(page: &Page, fit: &Fit) -> [f64; 6] {
     let [l, b, r, t] = page.crop;
     let s = fit.content[0] / fit.source[0];
     let [x, y] = std::array::from_fn(|i| (fit.target[i] - fit.content[i]) / 2.);
     // PDF /Rotate is clockwise in the displayed page (default PDF y-axis points up).
-    let [a, bm, c, d, e, f] = match page.rotate {
+    match page.rotate {
         0 => [s, 0., 0., s, x - s * l, y - s * b],
         90 => [0., -s, s, 0., x - s * b, y + s * r],
         180 => [-s, 0., 0., -s, x + s * r, y + s * t],
         270 => [0., s, -s, 0., x + s * t, y - s * l],
         _ => unreachable!(),
-    };
+    }
+}
+fn prefix(page: &Page, matrix: [f64; 6]) -> Vec<u8> {
+    let [l, b, r, t] = page.crop;
+    let [a, bm, c, d, e, f] = matrix;
     let w = r - l;
     let h = t - b;
     format!("q\n{a:.12} {bm:.12} {c:.12} {d:.12} {e:.12} {f:.12} cm\n{l:.12} {b:.12} {w:.12} {h:.12} re W n\n").into_bytes()
 }
+fn map_points(doc: &Document, value: &Object, [a, b, c, d, e, f]: [f64; 6]) -> R<Vec<Object>> {
+    let values = resolved(doc, value)?.as_array().map_err(err)?;
+    let (pairs, remainder) = values.as_chunks::<2>();
+    if !remainder.is_empty() {
+        return Err("La anotación tiene coordenadas incompletas.".into());
+    }
+    let mut out = Vec::with_capacity(values.len());
+    for [x, y] in pairs {
+        let (x, y) = (num(doc, x)?, num(doc, y)?);
+        let point = [a * x + c * y + e, b * x + d * y + f];
+        if !point.into_iter().all(f64::is_finite) {
+            return Err("La anotación tiene coordenadas no válidas.".into());
+        }
+        out.extend(point.map(Object::Real));
+    }
+    Ok(out)
+}
+
+// Annotations don't inherit the page content's cm operator. Keep indirect
+// references intact so links to the AcroForm field tree still resolve.
+fn move_annotations(
+    doc: &mut Document,
+    page: ObjectId,
+    matrix: [f64; 6],
+    moved: &mut HashSet<ObjectId>,
+) -> R<()> {
+    let Ok(value) = doc.get_dictionary(page).map_err(err)?.get(b"Annots") else {
+        return Ok(());
+    };
+    let annotations = match resolved(doc, value)? {
+        Object::Null => return Ok(()),
+        obj => obj.as_array().map_err(err)?.clone(),
+    };
+    let mut updated = Vec::with_capacity(annotations.len());
+    for value in annotations {
+        let (id, object) = doc.dereference(&value).map_err(err)?;
+        if matches!(object, Object::Null) {
+            continue;
+        }
+        if id.is_some_and(|id| !moved.insert(id)) {
+            return Err("Una anotación tiene más de una referencia en el documento y no se puede recolocar sin ambigüedad.".into());
+        }
+        let mut annotation = object.as_dict().map_err(err)?.clone();
+        for key in [b"Rect".as_slice(), b"QuadPoints", b"Vertices", b"L", b"CL"] {
+            if let Ok(value) = annotation.get(key) {
+                let value = resolved(doc, value)?;
+                if matches!(value, Object::Null) {
+                    continue;
+                }
+                let mut coords = map_points(doc, value, matrix)?;
+                if key == b"Rect" {
+                    let [
+                        Object::Real(x),
+                        Object::Real(y),
+                        Object::Real(u),
+                        Object::Real(v),
+                    ] = coords.as_slice()
+                    else {
+                        return Err("La anotación no tiene un rectángulo válido.".into());
+                    };
+                    coords = [x.min(*u), y.min(*v), x.max(*u), y.max(*v)]
+                        .map(Object::Real)
+                        .to_vec();
+                }
+                annotation.set(key, coords);
+            }
+        }
+        if let Ok(ink) = annotation.get(b"InkList") {
+            let ink = resolved(doc, ink)?;
+            if !matches!(ink, Object::Null) {
+                let strokes = ink
+                    .as_array()
+                    .map_err(err)?
+                    .iter()
+                    .map(|stroke| map_points(doc, stroke, matrix).map(Object::Array))
+                    .collect::<R<Vec<_>>>()?;
+                annotation.set("InkList", strokes);
+            }
+        }
+        if let Some(id) = id {
+            doc.objects.insert(id, Object::Dictionary(annotation));
+            updated.push(value);
+        } else {
+            updated.push(Object::Dictionary(annotation));
+        }
+    }
+    doc.get_dictionary_mut(page)
+        .map_err(err)?
+        .set("Annots", updated);
+    Ok(())
+}
+
 pub(crate) fn resize(
     input: &Path,
     output: &Path,
@@ -433,9 +529,13 @@ pub(crate) fn resize(
     let mut doc = load(&bytes)?;
     drop(bytes);
     let end = stream(&mut doc, b"\nQ\n".to_vec());
+    let mut moved = HashSet::new();
     for (i, page) in expected.pages.iter().enumerate() {
         let fit = expected.fit(i, request)?;
-        let begin = stream(&mut doc, prefix(page, &fit));
+        let matrix = transform(page, &fit);
+        move_annotations(&mut doc, page.id, matrix, &mut moved)
+            .map_err(|e| format!("Página {}: {e}", i + 1))?;
+        let begin = stream(&mut doc, prefix(page, matrix));
         let refs = std::iter::once(begin)
             .chain(page.contents.iter().copied())
             .chain(std::iter::once(end))
@@ -470,7 +570,7 @@ pub(crate) fn resize(
     drop(stage);
     drop(doc);
     let saved = Document::load(output).map_err(err)?;
-    let actual = pages(&saved, output)?;
+    let actual = pages(&saved)?;
     if actual.len() != expected.len() {
         return Err("Cambió el número de páginas en la copia.".into());
     }
@@ -615,13 +715,83 @@ mod tests {
         assert_eq!(fs::read(src).unwrap(), v.source_bytes());
     }
     #[test]
+    fn resize_moves_links_and_form_fields_on_a_rotated_cropped_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("form.pdf");
+        let out = dir.path().join("adjusted.pdf");
+        let (mut doc, _, _) = fixture();
+        let page = doc.get_pages()[&2];
+        let widget = doc.add_object(dictionary! {
+            "Type" => "Annot", "Subtype" => "Widget", "FT" => "Tx", "P" => page,
+            "T" => Object::string_literal("nombre"), "V" => Object::string_literal("Ada"),
+            "Rect" => vec![22.into(), 32.into(), 38.into(), 40.into()],
+        });
+        let link = doc.add_object(dictionary! {
+            "Type" => "Annot", "Subtype" => "Link", "Dest" => vec![Object::Reference(page), Object::Name(b"Fit".to_vec())],
+            "Rect" => vec![22.into(), 32.into(), 38.into(), 40.into()],
+            "QuadPoints" => vec![22.into(), 40.into(), 38.into(), 40.into(), 22.into(), 32.into(), 38.into(), 32.into()],
+        });
+        doc.get_dictionary_mut(page).unwrap().set(
+            "Annots",
+            vec![Object::Reference(widget), Object::Reference(link)],
+        );
+        doc.catalog_mut().unwrap().set(
+            "AcroForm",
+            dictionary! {"Fields" => vec![Object::Reference(widget)]},
+        );
+        doc.save(&src).unwrap();
+        let original = fs::read(&src).unwrap();
+        let inspection = inspect(&src).unwrap();
+        crate::save::pdf_copy(std::slice::from_ref(&src), &out, |tmp| {
+            resize(&src, tmp, &inspection, square())
+        })
+        .unwrap();
+        let saved = Document::load(&out).unwrap();
+        assert_eq!(
+            saved.catalog().unwrap().get(b"AcroForm").unwrap(),
+            doc.catalog().unwrap().get(b"AcroForm").unwrap()
+        );
+        for id in [widget, link] {
+            let annot = saved.get_dictionary(id).unwrap();
+            assert_eq!(
+                rect(&saved, annot.get(b"Rect").unwrap()).unwrap(),
+                [40., 108., 56., 140.]
+            );
+        }
+        assert_eq!(
+            saved
+                .get_dictionary(widget)
+                .unwrap()
+                .get(b"V")
+                .unwrap()
+                .as_str()
+                .unwrap(),
+            b"Ada"
+        );
+        assert_eq!(
+            saved.get_dictionary(link).unwrap().get(b"Dest").unwrap(),
+            doc.get_dictionary(link).unwrap().get(b"Dest").unwrap()
+        );
+        assert_eq!(
+            saved
+                .get_dictionary(link)
+                .unwrap()
+                .get(b"QuadPoints")
+                .unwrap()
+                .as_array()
+                .unwrap(),
+            &[56., 140., 56., 108., 40., 140., 40., 108.].map(Object::Real)
+        );
+        assert_eq!(fs::read(src).unwrap(), original);
+    }
+
+    #[test]
     fn protected_structures_and_broken_clip_are_refused() {
         let dir = tempfile::tempdir().unwrap();
         let src = dir.path().join("src.pdf");
         for (key, value, msg) in [
             ("UserUnit", 2.into(), "UserUnit"),
             ("TrimBox", Object::Null, "TrimBox"),
-            ("Annots", Object::Array(vec![]), "interactivas"),
             ("Count", 8.into(), "Conteo"),
             ("Rotate", 30.into(), "Rotación"),
             ("CropBox", Object::Array(vec![1.into()]), "coordenadas"),

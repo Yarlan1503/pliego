@@ -1335,6 +1335,17 @@ impl App {
                         self.run(ctx);
                     }
                 }
+                if !another
+                    && matches!(
+                        tool,
+                        Tool::Merge | Tool::Combine | Tool::Organize | Tool::Extract | Tool::Resize
+                    )
+                {
+                    quiet(
+                        ui,
+                        "Revisa los formularios, enlaces y marcadores de la copia: pueden cambiar.",
+                    );
+                }
             }
             if self.draft.receiver.is_some() {
                 ui.horizontal(|ui| {

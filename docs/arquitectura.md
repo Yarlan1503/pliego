@@ -58,7 +58,7 @@ sequenceDiagram
 
 ## Qué se protege, y qué no se promete
 
-Copiar páginas no implica reconstruir todo el catálogo de un PDF. En operaciones estructurales, Pliego rechaza de forma conservadora documentos que contienen elementos como formularios, firmas, marcadores y otras estructuras que podría perder una copia parcial. No convierte las páginas en imágenes para ocultar esa pérdida.
+Copiar páginas no implica reconstruir todo el catálogo de un PDF. La presencia de formularios, enlaces, anotaciones o marcadores no impide procesar el documento, pero la importación de páginas puede perder funciones que dependen del catálogo o de páginas que no se copiaron. Tamaño de hoja conserva el catálogo y aplica la misma transformación del contenido a coordenadas como los rectángulos de enlaces y campos; no garantiza la fidelidad de todas las apariencias, acciones o destinos. No se rasterizan páginas para ocultar estas diferencias. El cifrado y las firmas digitales se tratan por separado: una edición no puede conservar la validez de una firma sobre los bytes originales.
 
 La compresión solo publica el PDF optimizado si pesa menos; si no, copia los bytes de la entrada. El OCR necesita distinguir una página que es imagen de una que ya tiene texto; por ahora omite esta última por completo. La exportación **PDF a imágenes** es, en cambio, la operación que sí rasteriza la página a propósito.
 
